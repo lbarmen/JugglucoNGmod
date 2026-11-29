@@ -36,11 +36,14 @@
     <string name="mod_watch_face_phone">телефон</string>
     <string name="mod_watch_face_watch">часы</string>
 
+    <string name="mod_watch_face_settings">Циферблат</string>
     <string name="mod_watch_face_graph_setting">Часы графика</string>
     <string name="mod_watch_face_graph_setting_description">Сколько часов показывает график сахара</string>
     <string name="mod_watch_face_graph_1">1 час</string>
     <string name="mod_watch_face_graph_3">3 часа</string>
     <string name="mod_watch_face_graph_6">6 часов</string>
+    <string name="mod_watch_face_ambient_setting">Яркость тусклого экрана</string>
+    <string name="mod_watch_face_ambient_setting_description">Насколько ярким остаётся циферблат, когда экран часов приглушён</string>
 
     <string name="mod_watch_health_label">JugglucoNGmod — здоровье</string>
     <string name="mod_watch_health_access">Доступ: пульс %1$s, шаги %2$s, в фоне %3$s</string>

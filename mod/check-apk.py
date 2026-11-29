@@ -257,7 +257,7 @@ def check_novalue(wear, phone):
 def check_wear_components(apk):
     """Our watch components are in the wear APK's manifest; our face is a wallpaper service without an editor action
     (upstream's WATCH_FACE_EDITOR would open their WatchFaceConfigActivity, any other value hides the face), and our
-    editor is an app entry of its own ("Graph hours")."""
+    editor is an app entry of its own ("Watch face", "Graph hours" until 2026-11-29)."""
     out = run([build_tool('aapt2'), 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk])
     names = set(re.findall(r'A: (?:http://schemas.android.com/apk/res/android:)?name\([^)]*\)="([^"]+)"', out))
     missing = [c for c in MOD_WEAR_COMPONENTS if c not in names]
@@ -277,7 +277,7 @@ def check_wear_components(apk):
     check('WEARABLE_CONFIGURATION' not in editor and 'WATCH_FACE_EDITOR' not in editor,
           'our watch face editor: not a face editor by action (no WEARABLE_CONFIGURATION, no WATCH_FACE_EDITOR)')
     check('android.intent.action.MAIN' in editor and 'android.intent.category.LAUNCHER' in editor,
-          'our watch face editor: own launcher entry "Graph hours" (watch part 3c2)')
+          'our watch face editor: own launcher entry "Watch face" (watch part 3c2)')
     check_wear_alarm(apk, out)
     check_wear_health(apk, out)
 
