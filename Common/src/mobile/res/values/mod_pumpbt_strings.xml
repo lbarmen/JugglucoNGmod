@@ -160,10 +160,10 @@
     <string name="mod_pumpbt_clear_confirm">Clear</string>
     <string name="mod_pumpbt_cancel">Cancel</string>
 
-    <!-- the pump window (part G2b). Pump menu names come from the owner's Russian 740G (27.11): the English ones are a translation, not checked on an English pump -->
+    <!-- the pump window (part G2b). Pump menu names come from a pump with a Russian menu: the English ones are a translation, not checked on an English pump -->
     <string name="mod_pumpbt_section_wizard">Pairing the pump</string>
     <string name="mod_pumpbt_wizard_warnings_title">Before you start</string>
-    <string name="mod_pumpbt_warn_family">For MiniMed 7xx pumps (740G, 770G, 780G). Checked on a 740G (MMT-1811, firmware 6.28.3) with a Samsung phone on Android 14; on the 770G and 780G only by what other projects report (OpenMinimed), not checked by us.</string>
+    <string name="mod_pumpbt_warn_family">For MiniMed 7xx pumps (740G, 770G, 780G). Checked on one pump of this family with one phone; other models and phones only by what other projects report (OpenMinimed), not checked by us.</string>
     <string name="mod_pumpbt_warn_not_medical">This is not a medical device and it only shows data: the app reads the pump and never changes anything on it. Make dose decisions by the pump\'s own screen.</string>
     <string name="mod_pumpbt_warn_unpair_minimed">MiniMed Mobile has to be unpaired from the pump. Then the CareLink cloud (reports for the doctor, family following your data) stops getting data, and the pump\'s notifications no longer come to the phone — the pump beeps by itself.</string>
     <string name="mod_pumpbt_warn_not_checked">SmartGuard auto mode and filling the reservoir are not checked: their records may not reach the journal, or may come in as boluses.</string>

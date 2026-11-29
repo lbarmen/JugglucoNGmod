@@ -144,7 +144,7 @@
     <!-- the pump window (part G2b) -->
     <string name="mod_pumpbt_section_wizard">Сопряжение помпы</string>
     <string name="mod_pumpbt_wizard_warnings_title">Перед началом</string>
-    <string name="mod_pumpbt_warn_family">Для помп MiniMed семейства 7xx (740G, 770G, 780G). Проверено на 740G (MMT-1811, прошивка 6.28.3) с телефоном Samsung на Android 14; на 770G и 780G — только по сведениям других проектов (OpenMinimed), нами не проверено.</string>
+    <string name="mod_pumpbt_warn_family">Для помп MiniMed семейства 7xx (740G, 770G, 780G). Проверено на одной помпе этого семейства с одним телефоном; на других моделях и телефонах — только по сведениям других проектов (OpenMinimed), нами не проверено.</string>
     <string name="mod_pumpbt_warn_not_medical">Это не медицинское изделие, только просмотр: приложение читает помпу и ничего на ней не меняет. Решения о дозах принимайте по экрану помпы.</string>
     <string name="mod_pumpbt_warn_unpair_minimed">MiniMed Mobile придётся отвязать от помпы. Тогда облако CareLink (отчёты врачу, родные, которые следят за данными) перестанет получать данные, а уведомления помпы перестанут приходить на телефон — помпа пищит сама.</string>
     <string name="mod_pumpbt_warn_not_checked">Авто-режим SmartGuard и заправка резервуара не проверены: их записи могут не попасть в журнал или, возможно, попадут как болюсы.</string>
