@@ -60,8 +60,9 @@ object ReadOnlyPolicy {
 
     /**
      * The pump's NOS port (link probe, build 24). These writes change the radio link only - never therapy, settings or
-     * history: "Observation Mode" (0x01) with link parameters a Bluetooth link can have (intervals from 6 up, the
-     * smaller first, latency at most 10, a timeout of at least 10), and "Terminate Connection" (0x03) with all other
+     * history: "Observation Mode" (0x01) with link parameters a Bluetooth link can have (intervals from 6 up to 4000,
+     * the smaller first, latency at most 10, a timeout from 10 up to 32000 - limits that hold in Bluetooth units and in
+     * milliseconds alike), and "Terminate Connection" (0x03) with all other
      * fields zero - the pump ends the link and comes back as after a signal loss. Active Mode (0x00), Get Effective MTU
      * (0x04), other lengths and anything else stay blocked.
      */
@@ -76,7 +77,7 @@ object ReadOnlyPolicy {
                 val max = u16(3)
                 val latency = u16(5)
                 val timeout = u16(7)
-                if (min >= 6 && max >= min && latency <= 10 && timeout >= 10) {
+                if (min >= 6 && max >= min && max <= 4000 && latency <= 10 && timeout >= 10 && timeout <= 32000) {
                     PolicyDecision.Allowed("NOS: link parameters $min/$max/$latency/$timeout (link probe)")
                 } else {
                     PolicyDecision.Blocked("NOS: link parameters out of range ${p.toHex()}")

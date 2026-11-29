@@ -11,6 +11,7 @@ import tk.glucodata.mod.pumpbt.ble.NosUnits
 import tk.glucodata.mod.pumpbt.ble.NosValue
 import tk.glucodata.mod.pumpbt.ble.PumpConnParams
 import tk.glucodata.mod.pumpbt.ble.PumpProbeRules
+import tk.glucodata.mod.pumpbt.ble.PumpProbeSwitches
 import tk.glucodata.mod.pumpbt.core.toHex
 import java.util.Locale
 
@@ -43,7 +44,11 @@ class PumpProbeRulesTest {
         // Android's report of this link decides when there is one
         val reported = PumpConnParams(12, 0, 500, 0)
         assertEquals(NosUnits.BLUETOOTH, PumpProbeRules.units(NosValue(0, 12, 12, 0, 500), reported))
-        assertNull(PumpProbeRules.units(NosValue(1, 100, 100, 0, 300), reported))
+        // a fast interval running now while the port holds the usual set: the known parameters still tell
+        assertEquals(NosUnits.BLUETOOTH, PumpProbeRules.units(NosValue(1, 100, 100, 0, 300), reported))
+        // Android's report first: 156.25 ms / 30 s fits Bluetooth units, the known 125 ms / 3 s would fit milliseconds
+        assertEquals(NosUnits.BLUETOOTH, PumpProbeRules.units(NosValue(1, 125, 125, 0, 3000), PumpConnParams(125, 0, 3000, 0)))
+        assertEquals(NosUnits.MILLISECONDS, PumpProbeRules.units(NosValue(1, 125, 125, 0, 3000), null))
         // a failed report counts as none
         assertEquals(NosUnits.BLUETOOTH, PumpProbeRules.units(NosValue(1, 100, 100, 0, 300), reported.copy(status = 133)))
         // the smaller interval first, and only link parameter sets
@@ -116,6 +121,28 @@ class PumpProbeRulesTest {
     }
 
     @Test
+    fun whoDecidedTaken() {
+        val bt = NosUnits.BLUETOOTH
+        assertEquals(PumpProbeRules.NosVerdict.TAKEN_ANDROID, PumpProbeRules.verdict(20_000, PumpConnParams(100, 0, 2000, 0), null, bt))
+        assertEquals(PumpProbeRules.NosVerdict.TAKEN_PORT, PumpProbeRules.verdict(20_000, null, NosValue(1, 100, 100, 0, 2000), bt))
+        assertEquals(PumpProbeRules.NosVerdict.TAKEN_PORT, PumpProbeRules.verdict(20_000, PumpConnParams(100, 0, 2000, 59), NosValue(1, 100, 100, 0, 2000), bt))
+        assertEquals(PumpProbeRules.NosVerdict.NOT_TAKEN, PumpProbeRules.verdict(20_000, PumpConnParams(100, 0, 300, 0), NosValue(1, 100, 100, 0, 2000), bt))
+        assertEquals(PumpProbeRules.NosVerdict.NOT_TAKEN, PumpProbeRules.verdict(20_000, null, NosValue(1, 100, 100, 0, 300), bt))
+        assertEquals(PumpProbeRules.NosVerdict.CANNOT_TELL, PumpProbeRules.verdict(20_000, null, NosValue(1, 100, 100, 0, 2000), null))
+        assertEquals("taken (Android reported the new timeout)", PumpProbeRules.NosVerdict.TAKEN_ANDROID.text)
+        assertEquals("the pump's port says taken, Android reported no change", PumpProbeRules.NosVerdict.TAKEN_PORT.text)
+    }
+
+    @Test
+    fun aRefusedWriteAsksTheNextUnlessItIsForGood() {
+        assertTrue(PumpProbeRules.askNextAfterRefusal(0x80, targetsLeft = true))
+        assertTrue(PumpProbeRules.askNextAfterRefusal(133, targetsLeft = true))
+        assertFalse(PumpProbeRules.askNextAfterRefusal(0x80, targetsLeft = false))
+        for (never in listOf(3, 5, 8, 15)) assertFalse("$never", PumpProbeRules.askNextAfterRefusal(never, targetsLeft = true))
+        assertEquals(10_000L, PumpProbeRules.WALK_MTU_MIN_MS)
+    }
+
+    @Test
     fun terminateIsANewArrayEveryTime() {
         val a = PumpProbeRules.nosTerminate()
         val b = PumpProbeRules.nosTerminate()
@@ -148,14 +175,20 @@ class PumpProbeRulesTest {
             val unread = PumpProbeRules.walkLine("device-1", "30 s without encryption", 30_500, emptyList(), 2, null, "", null)
             assertEquals("probe walk of device-1: 30 s without encryption at 30.5 s; signal not read (2 reads failed)", unread)
 
-            val link = PumpProbeRules.linkLine("device-1", 125_000, 8, PumpConnParams(100, 0, 2000, 0), "NOS asked 20000 ms: taken")
+            val link = PumpProbeRules.linkLine(
+                "device-1", 125_000, 8, PumpConnParams(100, 0, 2000, 0), "NOS asked 20000 ms: taken", PumpProbeSwitches(longTimeout = true),
+            )
             assertEquals(
-                "link of device-1 ended after 2 min 5 s (status 8); signal-loss timeout then: 20000 ms (Android's report); NOS asked 20000 ms: taken",
+                "link of device-1 ended after 2 min 5 s (status 8); signal-loss timeout then: 20000 ms (Android's report); " +
+                    "NOS asked 20000 ms: taken; probe switches: timeout on, drop off, early off",
                 link,
             )
-            val unreported = PumpProbeRules.linkLine("device-1", 59_999, 19, null, null)
-            assertTrue(unreported, unreported.startsWith("link of device-1 ended after 0 min 59 s (status 19)"))
-            assertTrue(unreported, unreported.endsWith("not reported (3000 ms at the start, 2026-11-28)"))
+            val unreported = PumpProbeRules.linkLine("device-1", 59_999, 19, null, null, PumpProbeSwitches(dropOnce = true, earlyClient = true))
+            assertEquals(
+                "link of device-1 ended after 0 min 59 s (status 19); signal-loss timeout then: not reported by Android " +
+                    "(3000 ms in the record of 2026-11-28); probe switches: timeout off, drop on, early on",
+                unreported,
+            )
         } finally {
             Locale.setDefault(before)
         }
@@ -166,23 +199,27 @@ class PumpProbeRulesTest {
         assertTrue(PumpProbeRules.priorityLine(true, 420).endsWith("420 ms after it connected: Android sent it"))
         assertTrue(PumpProbeRules.priorityLine(false, 420).endsWith("Android refused to send it"))
 
-        val read = PumpProbeRules.nosReadLine(NosValue(1, 100, 100, 0, 300), false, NosUnits.BLUETOOTH)
-        assertTrue(read, read.contains("observation 100/100/0/300 (plain)"))
+        val read = PumpProbeRules.nosReadLine(NosValue(1, 100, 100, 0, 300), false, NosUnits.BLUETOOTH, "016400640000002c01")
+        assertTrue(read, read.contains("observation 100/100/0/300 (plain, raw 016400640000002c01)"))
         assertTrue(read, read.contains("interval 125.00-125.00 ms, latency 0, signal-loss timeout 3000 ms (bluetooth units)"))
-        val unknown = PumpProbeRules.nosReadLine(NosValue(0, 80, 80, 0, 600), true, null)
-        assertTrue(unknown, unknown.contains("active 80/80/0/600 (SAKE-encrypted)"))
+        val unknown = PumpProbeRules.nosReadLine(NosValue(0, 80, 80, 0, 600), true, null, "00")
+        assertTrue(unknown, unknown.contains("active 80/80/0/600 (SAKE-encrypted, raw 00)"))
         assertTrue(unknown, unknown.endsWith("units unknown (not 125 ms and 3000 ms of the link): nothing asked"))
-        assertTrue(PumpProbeRules.nosReadLine(NosValue(2, 1, 1, 0, 10), false, null).contains("transition"))
-        assertTrue(PumpProbeRules.nosReadLine(NosValue(4, 0, 0, 0, 0), false, null).contains("MTU"))
+        assertTrue(PumpProbeRules.nosReadLine(NosValue(2, 1, 1, 0, 10), false, null, "").contains("transition"))
+        assertTrue(PumpProbeRules.nosReadLine(NosValue(4, 0, 0, 0, 0), false, null, "").contains("MTU"))
 
         assertTrue(PumpProbeRules.nosAskLine(20_000, "01640064000000d007", false).contains("20000 ms: 01640064000000d007 (plain)"))
         assertTrue(PumpProbeRules.nosWrittenLine(0, 85).contains("status 0 after 85 ms"))
 
-        val after = PumpProbeRules.nosAfterLine(20_000, PumpConnParams(100, 0, 2000, 0), null, NosUnits.BLUETOOTH, true)
-        assertTrue(after, after.startsWith("probe NOS: asked 20000 ms - taken (Android's report: "))
+        val after = PumpProbeRules.nosAfterLine(
+            20_000, PumpConnParams(100, 0, 2000, 0), null, NosUnits.BLUETOOTH, PumpProbeRules.NosVerdict.TAKEN_ANDROID, null,
+        )
+        assertTrue(after, after.startsWith("probe NOS: asked 20000 ms - taken (Android reported the new timeout) (Android's report: "))
         assertTrue(after, after.contains("signal-loss timeout 20000 ms") && after.endsWith("the pump's port now: not read)"))
-        val notTaken = PumpProbeRules.nosAfterLine(10_000, null, NosValue(1, 100, 100, 0, 300), NosUnits.BLUETOOTH, false)
+        val port = PumpProbeRules.nosAfterLine(20_000, null, NosValue(1, 100, 100, 0, 2000), NosUnits.BLUETOOTH, PumpProbeRules.NosVerdict.TAKEN_PORT, "01640064000000d007")
+        assertTrue(port, port.contains("the pump's port says taken, Android reported no change") && port.endsWith(", raw 01640064000000d007)"))
+        val notTaken = PumpProbeRules.nosAfterLine(10_000, null, NosValue(1, 100, 100, 0, 300), NosUnits.BLUETOOTH, PumpProbeRules.NosVerdict.NOT_TAKEN, null)
         assertTrue(notTaken, notTaken.contains("not taken (Android's report: none; the pump's port now: observation 100/100/0/300 = "))
-        assertTrue(PumpProbeRules.nosAfterLine(10_000, null, null, null, null).contains("cannot tell"))
+        assertTrue(PumpProbeRules.nosAfterLine(10_000, null, null, null, PumpProbeRules.NosVerdict.CANNOT_TELL, null).contains("cannot tell"))
     }
 }

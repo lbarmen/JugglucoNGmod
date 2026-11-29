@@ -304,9 +304,17 @@ internal object PumpLinkRules {
             " - only recorded, the system asks the person"
 
     /**
-     * The journal line of [pumpHeld]. [ourFirst] - our services are the first app services (SAKE at [handle], build 24):
-     * no other app's server stands in front, so the pump's walk through the phone's services is slow or stuck; else it
-     * most likely hangs on another app's server in front of ours (build 17).
+     * Build 24: our SAKE ([handle]) is known to be the first app service - only on Android 14+ ([sdk] ≥ 34), where the
+     * first app handle is known (134); on Android 13 and older it is not known, so false (the line keeps the text of
+     * build 17).
+     */
+    fun ourServicesFirst(sdk: Int, handle: Int, accepted: Int?): Boolean =
+        sdk >= 34 && handle > 0 && front(handle, firstAppHandle(sdk, handle), accepted) == Front.CLEAR
+
+    /**
+     * The journal line of [pumpHeld]. [ourFirst] - [ourServicesFirst] (SAKE at [handle], build 24): no other app's
+     * server stands in front, so the pump's walk through the phone's services is slow or stuck; else it most likely
+     * hangs on another app's server in front of ours (build 17).
      */
     fun heldLine(device: String, seconds: Long, ourFirst: Boolean = false, handle: Int = 0): String =
         if (ourFirst) {

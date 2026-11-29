@@ -100,6 +100,11 @@ class ReadOnlyPolicyTest {
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640050000000d007"))
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000b00d007"))
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400640000000900"))
+        // upper limits: max interval 4000, timeout 32000 (the same in Bluetooth units and milliseconds)
+        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400a00f0000007d"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400a10f0000007d"))
+        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000007d"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000017d"))
         // lengths 8 and 10
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d0"))
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d00700"))

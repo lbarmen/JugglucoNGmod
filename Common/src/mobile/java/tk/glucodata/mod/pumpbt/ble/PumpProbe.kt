@@ -83,16 +83,19 @@ internal object PumpProbeRules {
     }
 
     /**
-     * The units of [v], found by comparing it with the link's parameters - [actual] when Android reported them
-     * (status 0), else [DEFAULT_PARAMS]: the units in which the largest interval and the timeout are the link's.
-     * null - a value that is no link parameter set, or neither units fit.
+     * The units of [v], found by comparing it with the link's parameters - first [actual] when Android reported them
+     * (status 0), then [DEFAULT_PARAMS] (the port may still hold the link's usual set while a fast interval runs): the
+     * first units in which the largest interval and the timeout are those parameters. null - a value that is no link
+     * parameter set, or no units fit.
      */
     fun units(v: NosValue, actual: PumpConnParams?): NosUnits? {
         if (v.opcode !in OP_ACTIVE..OP_TRANSITION || v.minInterval > v.maxInterval) return null
-        val a = if (actual != null && actual.status == 0) actual else DEFAULT_PARAMS
-        return NosUnits.entries.firstOrNull {
-            abs(it.intervalMs(v.maxInterval) - a.intervalMs) < 1.3 && it.timeoutMs(v.timeout) == a.timeoutMs
+        for (a in listOfNotNull(actual?.takeIf { it.status == 0 }, DEFAULT_PARAMS)) {
+            NosUnits.entries.firstOrNull {
+                abs(it.intervalMs(v.maxInterval) - a.intervalMs) < 1.3 && it.timeoutMs(v.timeout) == a.timeoutMs
+            }?.let { return it }
         }
+        return null
     }
 
     /** Bluetooth's rule for a signal-loss timeout: at most 32 s and longer than (1 + latency) × the largest interval × 2. */
@@ -128,11 +131,45 @@ internal object PumpProbeRules {
      * Whether the pump took the asked timeout: Android's report of the link after the write decides when there is one
      * (status 0), else the port read back; null - neither tells.
      */
-    fun applied(askedMs: Int, update: PumpConnParams?, readBack: NosValue?, units: NosUnits?): Boolean? = when {
-        update != null && update.status == 0 -> update.timeoutMs == askedMs
-        readBack != null && units != null -> units.timeoutMs(readBack.timeout) == askedMs
-        else -> null
+    fun applied(askedMs: Int, update: PumpConnParams?, readBack: NosValue?, units: NosUnits?): Boolean? =
+        when (verdict(askedMs, update, readBack, units)) {
+            NosVerdict.TAKEN_ANDROID, NosVerdict.TAKEN_PORT -> true
+            NosVerdict.NOT_TAKEN -> false
+            NosVerdict.CANNOT_TELL -> null
+        }
+
+    /** What decided [applied], with its words for the journal. */
+    enum class NosVerdict(val text: String) {
+        /** Android reported the link with the asked timeout (status 0). */
+        TAKEN_ANDROID("taken (Android reported the new timeout)"),
+
+        /** Only the pump's port read back holds the asked timeout. */
+        TAKEN_PORT("the pump's port says taken, Android reported no change"),
+
+        /** Android's report, or else the port, holds another timeout. */
+        NOT_TAKEN("not taken"),
+
+        /** Neither Android's report nor the port tells. */
+        CANNOT_TELL("cannot tell"),
     }
+
+    /** Whether the pump took the asked timeout and which source decided it (see [applied]). */
+    fun verdict(askedMs: Int, update: PumpConnParams?, readBack: NosValue?, units: NosUnits?): NosVerdict = when {
+        update != null && update.status == 0 ->
+            if (update.timeoutMs == askedMs) NosVerdict.TAKEN_ANDROID else NosVerdict.NOT_TAKEN
+        readBack != null && units != null ->
+            if (units.timeoutMs(readBack.timeout) == askedMs) NosVerdict.TAKEN_PORT else NosVerdict.NOT_TAKEN
+        else -> NosVerdict.CANNOT_TELL
+    }
+
+    /** NOS write statuses that mean "never": write not permitted, authentication, authorization, encryption. */
+    val NOS_REFUSED_FOR_GOOD = setOf(3, 5, 8, 15)
+
+    /** After a refused NOS write the next timeout is asked unless the refusal was for good. */
+    fun askNextAfterRefusal(status: Int, targetsLeft: Boolean): Boolean = targetsLeft && status !in NOS_REFUSED_FOR_GOOD
+
+    /** The walk does not end at an MTU exchange earlier than this after the connection (it comes at its end, about 20 s). */
+    const val WALK_MTU_MIN_MS = 10_000L
 
     // MARK: - Journal lines
 
@@ -172,8 +209,9 @@ internal object PumpProbeRules {
         "probe: fast interval asked of the pump (requestConnectionPriority HIGH) $afterMs ms after it connected: " +
             if (sent) "Android sent it" else "Android refused to send it"
 
-    fun nosReadLine(v: NosValue, encrypted: Boolean, units: NosUnits?): String =
-        "probe NOS: the pump's port reads ${opName(v.opcode)} ${raw(v)} (${if (encrypted) "SAKE-encrypted" else "plain"}); " +
+    /** [rawHex] - the bytes as they came (radio-link parameters, no secret; their format is not confirmed by the documentation). */
+    fun nosReadLine(v: NosValue, encrypted: Boolean, units: NosUnits?, rawHex: String): String =
+        "probe NOS: the pump's port reads ${opName(v.opcode)} ${raw(v)} (${if (encrypted) "SAKE-encrypted" else "plain"}, raw $rawHex); " +
             if (units != null) inMs(v, units) else "units unknown (not 125 ms and 3000 ms of the link): nothing asked"
 
     fun nosAskLine(askedMs: Int, bytesHex: String, encrypted: Boolean): String =
@@ -182,15 +220,13 @@ internal object PumpProbeRules {
     fun nosWrittenLine(status: Int, afterMs: Long): String =
         "probe NOS: the pump answered the write with status $status after $afterMs ms"
 
-    fun nosAfterLine(askedMs: Int, update: PumpConnParams?, readBack: NosValue?, units: NosUnits?, applied: Boolean?): String {
-        val verdict = when (applied) {
-            true -> "taken"
-            false -> "not taken"
-            null -> "cannot tell"
-        }
+    fun nosAfterLine(
+        askedMs: Int, update: PumpConnParams?, readBack: NosValue?, units: NosUnits?, verdict: NosVerdict, rawHex: String?,
+    ): String {
         val report = update?.let { "${params(it)}, status ${it.status}" } ?: "none"
         val port = readBack?.let { v -> "${opName(v.opcode)} ${raw(v)}" + (units?.let { u -> " = ${inMs(v, u)}" } ?: "") } ?: "not read"
-        return "probe NOS: asked $askedMs ms - $verdict (Android's report: $report; the pump's port now: $port)"
+        return "probe NOS: asked $askedMs ms - ${verdict.text} (Android's report: $report; the pump's port now: $port" +
+            (if (rawHex != null) ", raw $rawHex" else "") + ")"
     }
 
     fun walkLine(
@@ -204,8 +240,14 @@ internal object PumpProbeRules {
         return (listOf("probe walk of $device: $ending at ${s1(endMs)} s; $signal") + extra).joinToString("; ")
     }
 
-    fun linkLine(device: String, lastedMs: Long, status: Int, params: PumpConnParams?, nos: String?): String =
+    /** [switches] - the probe's switches when the link ended (the journal is cut at 2 MB: their own lines may be gone). */
+    fun linkLine(device: String, lastedMs: Long, status: Int, params: PumpConnParams?, nos: String?, switches: PumpProbeSwitches): String =
         "link of $device ended after ${lastedMs / 60_000} min ${(lastedMs / 1000) % 60} s (status $status); signal-loss timeout then: " +
-            (if (params != null) "${params.timeoutMs} ms (Android's report)" else "not reported (3000 ms at the start, 2026-11-28)") +
-            (if (nos != null) "; $nos" else "")
+            (if (params != null) "${params.timeoutMs} ms (Android's report)" else "not reported by Android (3000 ms in the record of 2026-11-28)") +
+            (if (nos != null) "; $nos" else "") + "; " + switchesText(switches)
+
+    fun switchesText(s: PumpProbeSwitches): String {
+        fun on(b: Boolean) = if (b) "on" else "off"
+        return "probe switches: timeout ${on(s.longTimeout)}, drop ${on(s.dropOnce)}, early ${on(s.earlyClient)}"
+    }
 }

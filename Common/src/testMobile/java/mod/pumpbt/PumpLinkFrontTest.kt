@@ -158,6 +158,19 @@ class PumpLinkFrontTest {
         assertFalse(lost, lost.contains("turn Bluetooth off and on"))
     }
 
+    /** Build 24: "our services first" only on Android 14+, where the first app handle is known. */
+    @Test
+    fun ourServicesFirstOnlyWhereItIsKnown() {
+        assertTrue(PumpLinkRules.ourServicesFirst(34, 134, null))
+        assertTrue(PumpLinkRules.ourServicesFirst(35, 120, null))
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 161, null))
+        // the person let the pump come with another app in front: not "first"
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 161, 161))
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 0, null))
+        // Android 13 and older: not known
+        assertFalse(PumpLinkRules.ourServicesFirst(33, 40, null))
+    }
+
     private val front = PumpBtFront(sinceMs = 1_000, ourHandle = 161, firstAppHandle = 134)
     private val waiting = PumpBtLinkState(running = true, stage = PumpBtStage.WAITING, front = front)
 

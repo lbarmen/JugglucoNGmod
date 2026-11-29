@@ -234,6 +234,8 @@ internal class PumpLink(
     private var earlyAddress: String? = null
     /** The last link parameters Android reported (status 0) per address. */
     private val connParams = mutableMapOf<String, PumpConnParams>()
+    /** The last link parameters written to the journal per address (any status): the same report is not written twice. */
+    private val connLogged = mutableMapOf<String, PumpConnParams>()
     /** The NOS probe of the current client link; null - none. */
     private var nos: NosProbe? = null
 
@@ -1010,9 +1012,7 @@ internal class PumpLink(
         if (!PumpLinkRules.pumpHeld(isLinked(device), bonded, address in encryptedOrAsked)) return
         heldAtMs = System.currentTimeMillis()
         // build 24: with our services the first app services nothing stands in front - the walk itself is slow or stuck
-        val ourFirst = sakeHandle > 0 && PumpLinkRules.front(
-            sakeHandle, PumpLinkRules.firstAppHandle(Build.VERSION.SDK_INT, sakeHandle), acceptedHandle,
-        ) == PumpLinkRules.Front.CLEAR
+        val ourFirst = PumpLinkRules.ourServicesFirst(Build.VERSION.SDK_INT, sakeHandle, acceptedHandle)
         heldOurFirst = ourFirst
         journal(PumpLinkRules.heldLine(mac(address), (SystemClock.elapsedRealtime() - connectedAt) / 1000, ourFirst, sakeHandle))
         logcat(if (ourFirst) "pump walk slow or stuck" else "pump held by a server in front of ours")
@@ -1132,11 +1132,16 @@ internal class PumpLink(
             return
         }
         journal("probe: NOS port found $since ms after the pump connected; the drop is asked at ${PumpProbeRules.DROP_AT_MS / 1000} s")
+        // the walk's line always tells what became of the drop (replaced when it is tried)
+        w.drop = "drop planned at ${PumpProbeRules.DROP_AT_MS / 1000} s, not asked"
         main.removeCallbacks(walkDrop)
         main.postDelayed(walkDrop, max(0L, w.connectedAtMs + PumpProbeRules.DROP_AT_MS - now))
     }
 
-    /** "Drop once": NOS terminate before encryption; the switch goes off first, so a restarted process does not ask again. */
+    /**
+     * "Drop once": NOS terminate before encryption. The switch goes off right before the request (a restarted process does
+     * not ask again), but only when the request can go at all - otherwise it stays on for the next return.
+     */
     private fun walkDropNow() {
         val w = walk?.takeIf { !it.ended } ?: return
         if (!running) return
@@ -1145,7 +1150,20 @@ internal class PumpLink(
             w.drop = "drop switched off meanwhile"
             return
         }
+        val g = gatt
+        val why = when {
+            g == null || earlyAddress != w.address -> "no early client"
+            characteristic(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT) == null -> "no NOS port"
+            else -> null
+        }
+        if (why != null) {
+            journal("probe: drop not asked (no early client or no NOS port: $why) - the switch stays on")
+            w.drop = "drop not asked: $why, the switch stays on"
+            return
+        }
         store.probeDropOnce = false
+        // the window sees the switch go off at once (the source reads the store on every published state)
+        update { it }
         val now = SystemClock.elapsedRealtime()
         w.dropAtMs = now
         val sent = gate.writeBeforeSerial(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, PumpProbeRules.nosTerminate())
@@ -1195,8 +1213,9 @@ internal class PumpLink(
         val ofPump = isPumpAddress(address) || address == pumpDevice?.address
         if (!ofPump) return
         val p = PumpConnParams(interval, latency, timeout, status)
-        // the server and the client callback report the same change
-        if (p == connParams[address]) return
+        // the server and the client callback report the same change: compared with the last line written (any status)
+        if (p == connLogged[address]) return
+        connLogged[address] = p
         if (status == 0) connParams[address] = p
         journal(PumpProbeRules.connLine(mac(address), p, sinceConnected(address), side))
         val w = walk
@@ -1708,6 +1727,28 @@ internal class PumpLink(
 
     private fun characteristic(service: String, uuid: String): BluetoothGattCharacteristic? = characteristics[key(service, uuid)]
 
+    /**
+     * Link probe: a fast interval (under 100 ms) the pump took after the early client's request never stays - the
+     * low-power set is asked back on the current client. Only with the early client on: with every switch off the
+     * phone asks the pump nothing itself. [why] - null after the discovery, else why NOS did not set 125 ms back.
+     */
+    private fun restoreSlowInterval(why: String?) {
+        if (!store.probeEarlyClient) return
+        val g = gatt ?: return
+        val cp = connParams[g.device.address] ?: pumpDevice?.address?.let { connParams[it] } ?: return
+        if (cp.status != 0 || cp.intervalMs >= 100.0) return
+        val sent = try {
+            g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
+        } catch (_: Exception) {
+            false
+        }
+        val fast = PumpProbeRules.ms2(cp.intervalMs)
+        journal(
+            if (why == null) "probe: the pump kept a fast interval ($fast ms) - asking the low-power set back: " + if (sent) "sent" else "refused"
+            else "probe: the pump kept a fast interval ($fast ms) and $why - asking the low-power set: " + if (sent) "sent" else "refused",
+        )
+    }
+
     private fun allDiscovered(g: BluetoothGatt) {
         main.removeCallbacks(attachTimeout)
         journal("GATT client: services discovered after ${SystemClock.elapsedRealtime() - connectGattAtMs} ms (from connectGatt)")
@@ -1716,16 +1757,9 @@ internal class PumpLink(
             for (c in s.characteristics) characteristics[key(s.uuid.toString(), c.uuid.toString())] = c
         }
         journal("${characteristics.size} characteristics of the pump found")
-        // link probe: a fast interval the pump kept drains its battery; with the NOS probe on, its write asks 125 ms back
-        val cp = connParams[g.device.address]
-        if (cp != null && cp.status == 0 && cp.intervalMs < 100.0 && !store.probeLongTimeout) {
-            val sent = try {
-                g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
-            } catch (_: Exception) {
-                false
-            }
-            journal("probe: the pump kept a fast interval (${PumpProbeRules.ms2(cp.intervalMs)} ms) - asking the low-power set back: " + if (sent) "sent" else "refused")
-        }
+        // link probe: a fast interval asked by the early client drains the pump's battery; with the NOS probe on, its
+        // write asks 125 ms back (and restoreSlowInterval follows when it does not)
+        if (!store.probeLongTimeout) restoreSlowInterval(null)
         setStage(PumpBtStage.READING)
         // Before anything else, read the serial number (unencrypted DIS); writes wait for it.
         if (characteristic(PumpUuid.DEVICE_INFO_SERVICE, PumpUuid.SERIAL_NUMBER) == null) {
@@ -1771,6 +1805,7 @@ internal class PumpLink(
         if (characteristic(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT) == null) {
             journal("probe NOS: the pump has no NOS port")
             nosOutcome = "NOS: no port"
+            restoreSlowInterval(NOS_NO_125)
             return
         }
         val p = NosProbe()
@@ -1780,10 +1815,12 @@ internal class PumpLink(
         if (!gate.read(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT)) nosDone(p, "NOS: read not queued")
     }
 
-    private fun nosDone(p: NosProbe, outcome: String) {
+    /** The NOS probe ends; unless the pump [taken] the asked set (with 125 ms), a fast interval is asked back. */
+    private fun nosDone(p: NosProbe, outcome: String, taken: Boolean = false) {
         p.step = NosStep.DONE
         nosOutcome = outcome
         main.removeCallbacks(nosReadBack)
+        if (!taken) restoreSlowInterval(NOS_NO_125)
     }
 
     /**
@@ -1812,9 +1849,9 @@ internal class PumpLink(
         when (p.step) {
             NosStep.READ -> {
                 val d = decodeNos(raw, null)
+                // the bytes are radio-link parameters (no secret): in the plain journal, their format is not confirmed
                 if (d == null) {
-                    journal("probe NOS: answer of ${raw.size} bytes not understood - nothing asked")
-                    detail { "probe NOS answer: ${raw.toHex()}" }
+                    journal("probe NOS: answer of ${raw.size} bytes not understood (raw ${raw.toHex()}) - nothing asked")
                     nosDone(p, "NOS: answer not understood, nothing asked")
                     return
                 }
@@ -1824,7 +1861,7 @@ internal class PumpLink(
                 val address = pumpDevice?.address ?: gatt?.device?.address
                 val units = PumpProbeRules.units(v, address?.let { connParams[it] })
                 p.units = units
-                journal(PumpProbeRules.nosReadLine(v, encrypted, units))
+                journal(PumpProbeRules.nosReadLine(v, encrypted, units, raw.toHex()))
                 if (units == null) {
                     nosDone(p, "NOS: units unknown, nothing asked")
                     return
@@ -1835,18 +1872,19 @@ internal class PumpLink(
                 val asked = p.askedMs ?: return nosDone(p, "NOS: nothing asked")
                 val d = decodeNos(raw, p.encrypted)
                 if (d == null) {
-                    journal("probe NOS: answer of ${raw.size} bytes after the write not understood")
-                    detail { "probe NOS answer: ${raw.toHex()}" }
+                    journal("probe NOS: answer of ${raw.size} bytes after the write not understood (raw ${raw.toHex()})")
                     nosDone(p, "NOS asked $asked ms: answer after it not understood")
                     return
                 }
-                val applied = PumpProbeRules.applied(asked, p.updateAfterWrite, d.first, p.units)
-                journal(PumpProbeRules.nosAfterLine(asked, p.updateAfterWrite, d.first, p.units, applied))
-                when {
-                    applied == true -> nosDone(p, "NOS asked $asked ms: taken")
-                    applied == false && p.targets.isNotEmpty() -> askNos(p)
-                    applied == false -> nosDone(p, "NOS asked ${p.asked.joinToString(" and ")} ms: not taken")
-                    else -> nosDone(p, "NOS asked $asked ms: cannot tell")
+                val verdict = PumpProbeRules.verdict(asked, p.updateAfterWrite, d.first, p.units)
+                journal(PumpProbeRules.nosAfterLine(asked, p.updateAfterWrite, d.first, p.units, verdict, raw.toHex()))
+                when (verdict) {
+                    PumpProbeRules.NosVerdict.TAKEN_ANDROID, PumpProbeRules.NosVerdict.TAKEN_PORT ->
+                        nosDone(p, "NOS asked $asked ms: ${verdict.text}", taken = true)
+                    PumpProbeRules.NosVerdict.NOT_TAKEN ->
+                        if (p.targets.isNotEmpty()) askNos(p)
+                        else nosDone(p, "NOS asked ${p.asked.joinToString(" and ")} ms: ${verdict.text}")
+                    PumpProbeRules.NosVerdict.CANNOT_TELL -> nosDone(p, "NOS asked $asked ms: ${verdict.text}")
                 }
             }
             else -> journal("probe NOS: value of ${raw.size} bytes while ${p.step.name.lowercase()} - ignored")
@@ -1889,8 +1927,12 @@ internal class PumpLink(
                 p.step = NosStep.WAIT
                 main.removeCallbacks(nosReadBack)
                 main.postDelayed(nosReadBack, PumpProbeRules.NOS_READ_BACK_MS)
+            } else if (PumpProbeRules.askNextAfterRefusal(status, p.targets.isNotEmpty())) {
+                // the window promises "if it refuses 20 s - 10 s": a refusal that is not "never" asks the next one
+                journal("probe NOS: ${p.askedMs} ms refused (status $status) - asking the next")
+                askNos(p)
             } else {
-                nosDone(p, "NOS asked ${p.askedMs} ms: write refused (status $status)")
+                nosDone(p, "NOS asked ${p.asked.joinToString(" and ")} ms: write refused (status $status)")
             }
             return
         }
@@ -2580,14 +2622,18 @@ internal class PumpLink(
                         if (isPump) " - the pump" else " - not counted as the pump",
                 )
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    val newLink = address !in serverConnectedAt
                     serverConnectedAt.getOrPut(address) { SystemClock.elapsedRealtime() }
                     encryptedOrAsked.remove(address)
                     if (bondState == BluetoothDevice.BOND_BONDED && isPumpAddress(address)) {
                         armHeldCheck(address)
-                        // link probe: a new link of the paired pump
-                        connParams.remove(address)
-                        nosOutcome = null
-                        startWalk(device)
+                        // link probe: a new link of the paired pump (a repeated "connected" of the same link resets nothing)
+                        if (newLink) {
+                            connParams.remove(address)
+                            connLogged.remove(address)
+                            nosOutcome = null
+                            startWalk(device)
+                        }
                     }
                     return@post
                 }
@@ -2606,8 +2652,9 @@ internal class PumpLink(
                     earlyAddress = null
                 }
                 if (isPumpAddress(address) && connectedFor != null) {
-                    journal(PumpProbeRules.linkLine(mac(address), connectedFor, status, connParams[address], nosOutcome))
+                    journal(PumpProbeRules.linkLine(mac(address), connectedFor, status, connParams[address], nosOutcome, store.probeSwitches))
                     connParams.remove(address)
+                    connLogged.remove(address)
                 }
                 val identified = identifiedAddresses.remove(address) || isPump
                 if (running && PumpLinkRules.pairingFailedByDrop(pairMode, identified, connectedFor)) {
@@ -2722,8 +2769,16 @@ internal class PumpLink(
             main.post {
                 journal("GATT server: MTU $mtu (${mac(device.address)})")
                 // the pump's MTU is the last step of its walk, about 2 s before it encrypts (no encryption broadcasts
-                // come on this phone)
-                if (device.address == walk?.address) endWalk("walk complete (MTU $mtu)")
+                // come on this phone); an MTU right after the connection is no end of the walk
+                val w = walk
+                if (w != null && !w.ended && device.address == w.address) {
+                    val since = SystemClock.elapsedRealtime() - w.connectedAtMs
+                    if (since >= PumpProbeRules.WALK_MTU_MIN_MS) {
+                        endWalk("walk complete (MTU $mtu)")
+                    } else {
+                        journal("probe: MTU $mtu at ${PumpProbeRules.s1(since)} s - too early for the end of the walk, the walk goes on")
+                    }
+                }
             }
         }
 
@@ -2853,6 +2908,12 @@ internal class PumpLink(
                     earlyDiscovered(g, status)
                     return@post
                 }
+                // a late answer of the walk's discovery after the SAKE subscription must not start reading before the
+                // handshake: handshakeDone → connectAsGattClient discovers again
+                if (gate.crypt == null) {
+                    journal("GATT client: services found before the handshake - discovered again after it")
+                    return@post
+                }
                 if (status != BluetoothGatt.GATT_SUCCESS || g.services.isEmpty()) {
                     journal("no services of the pump found (status $status)")
                     return@post
@@ -2975,6 +3036,8 @@ internal class PumpLink(
         private val GST_BATTERY = PumpUuid.normalize(PumpUuid.GST_BATTERY_LEVEL)
         private val BATTERY_LEVEL = PumpUuid.normalize(PumpUuid.BATTERY_LEVEL)
         private val NOS_PORT = PumpUuid.normalize(PumpUuid.NOS_PORT)
+        /** Why the link probe asks the low-power set back after NOS. */
+        private const val NOS_NO_125 = "NOS did not set 125 ms back"
 
         /** Our services, to tell their handles apart in onServiceAdded (build 17). */
         private val SAKE_SERVICE_UUID = PumpUuid.parse(PumpUuid.SAKE_SERVICE)
