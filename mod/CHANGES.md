@@ -19,6 +19,13 @@ For the user:
   zero, the pump's reading time once older than 10 min, nothing past 30 min, without a pump or without a fresh
   glucose value; a line that does not fit the widget's width is left out, never cut; in the "number on top" layout
   the three small lines stay within the number's height, so the chart keeps its size.
+- 2026-11-29 — the "Pump" window is laid out anew: a pump card on top (the link state, when the pump was read, active
+  insulin, reservoir, battery and basal as tiles, faded while not connected); the pairing wizard as one card with
+  "Step N of 4" (each warning with a title, the steps on the pump's menu as plates, the name to pick highlighted, the
+  way back folded); "Permanent operation" as the main switch card; record warnings as amber notices, urgent ones red
+  with the first sentence bold; the settings show only once the pump is paired or permanent operation is on; the link,
+  key database, values and journal details in one folded "Diagnostics" row. The "Before you start" warning no longer
+  names a pump model, firmware or phone. Our files only.
 - 2026-11-27 — pump data over Bluetooth in place of the CareLink cloud. For the MiniMed 7xx pumps (740G, 770G, 780G;
   checked on a 740G, the 770G and 780G only by what other projects report): the phone reads the pump directly over
   Bluetooth, read only, without MiniMed Mobile, a cloud or a sign-in. The journal, the chart basal, the "IoB" chip,
