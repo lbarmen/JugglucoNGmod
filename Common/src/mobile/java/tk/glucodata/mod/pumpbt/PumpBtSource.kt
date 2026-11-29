@@ -45,6 +45,8 @@ import tk.glucodata.mod.pumpbt.ble.PumpBtAdapterName
 import tk.glucodata.mod.pumpbt.ble.PumpLink
 import tk.glucodata.mod.pumpbt.ble.PumpLinkHealth
 import tk.glucodata.mod.pumpbt.ble.PumpLinkRules
+import tk.glucodata.mod.pumpbt.ble.PumpProbe
+import tk.glucodata.mod.pumpbt.ble.PumpProbeSwitches
 import tk.glucodata.mod.pumpbt.core.BolusEvent
 import tk.glucodata.mod.pumpbt.core.DeliveryStopEvent
 import tk.glucodata.mod.pumpbt.core.HistoryEvent
@@ -111,6 +113,8 @@ internal data class PumpBtSourceState(
     val memoryLoadFailed: Boolean = false,
     /** Installed apps whose GATT server held the pump ([PumpLinkRules.KNOWN_HOLDERS], build 17). */
     val foreignApps: List<String> = emptyList(),
+    /** The link probe's switches in the diagnostics (build 24), all off by default. */
+    val probe: PumpProbeSwitches = PumpProbeSwitches(),
 )
 
 /**
@@ -256,7 +260,10 @@ internal object PumpBtSource {
         if (s.journalHasDetail && !s.verbose && !journalFile(c).exists()) s.journalHasDetail = false
         if (s.verbose) s.journalHasDetail = true
         _state.update {
-            it.copy(enabled = PumpSourceSwitch.bluetoothOn(c), sensorBluetooth = sensorBluetooth(), verbose = s.verbose, journalHasDetail = s.journalHasDetail)
+            it.copy(
+                enabled = PumpSourceSwitch.bluetoothOn(c), sensorBluetooth = sensorBluetooth(), verbose = s.verbose,
+                journalHasDetail = s.journalHasDetail, probe = s.probeSwitches,
+            )
         }
         watchBonds(c)
         checkForeignApps(c)
@@ -435,6 +442,28 @@ internal object PumpBtSource {
         if (on) s.journalHasDetail = true
         journal("detailed journal " + if (on) "on" else "off")
         _state.update { it.copy(verbose = on, journalHasDetail = s.journalHasDetail) }
+    }
+
+    /** A switch of the link probe (build 24), off by default; the link reads it when it needs it. */
+    fun setProbe(context: Context, which: PumpProbe, on: Boolean) {
+        val c = attach(context)
+        val s = store(c)
+        val name = when (which) {
+            PumpProbe.LONG_TIMEOUT -> {
+                s.probeLongTimeout = on
+                "long signal-loss timeout"
+            }
+            PumpProbe.DROP_ONCE -> {
+                s.probeDropOnce = on
+                "drop once"
+            }
+            PumpProbe.EARLY_CLIENT -> {
+                s.probeEarlyClient = on
+                "early client"
+            }
+        }
+        journal("probe switch $name: " + if (on) "on" else "off")
+        _state.update { it.copy(probe = s.probeSwitches) }
     }
 
     /** The link journal file was emptied: no detailed lines in it any more (unless the detailed journal is on). */
@@ -691,7 +720,13 @@ internal object PumpBtSource {
 
     /** A state the link published (main thread). */
     private fun linkPublished(c: Context, ls: PumpBtLinkState) {
-        _state.update { it.copy(link = ls, waitingSinceMs = PumpBtWindow.waitingSince(it.waitingSinceMs, ls, System.currentTimeMillis())) }
+        // the probe's "drop once" switches itself off in the store: the window follows
+        _state.update {
+            it.copy(
+                link = ls, waitingSinceMs = PumpBtWindow.waitingSince(it.waitingSinceMs, ls, System.currentTimeMillis()),
+                probe = store?.probeSwitches ?: it.probe,
+            )
+        }
         onLinkState?.invoke(ls)
         if (ls.front != lastFront) {
             frontChanged(c, ls.front)

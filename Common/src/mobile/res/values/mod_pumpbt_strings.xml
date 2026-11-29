@@ -245,4 +245,15 @@
     <!-- units of a pump tile, after a big number -->
     <string name="mod_pumpbt_unit_units">U</string>
     <string name="mod_pumpbt_unit_units_per_hour">U/h</string>
+    <!-- link probe in the diagnostics (build 24, "the phone forgets the pump"); all switches off by default -->
+    <string name="mod_pumpbt_section_probe">Link probe</string>
+    <string name="mod_pumpbt_probe_hint">For finding out why the phone forgets the pump. Off by default; the journal shows what the pump answered.</string>
+    <string name="mod_pumpbt_probe_timeout">Ask the pump for a long signal-loss timeout</string>
+    <string name="mod_pumpbt_probe_timeout_hint">After every connection the pump\'s NOS service is asked to keep the link through 20 s without signal instead of 3 s (10 s if it refuses 20). If the pump takes it: fewer drops and returns.</string>
+    <string name="mod_pumpbt_probe_drop">Once: the pump drops the link at second 5</string>
+    <string name="mod_pumpbt_probe_drop_hint">On the pump\'s next return, before encryption, asks the pump to end the link itself. Shows whether this can replace turning Bluetooth off. Switches itself off after the try.</string>
+    <string name="mod_pumpbt_probe_early">Signal level while the pump checks the phone</string>
+    <string name="mod_pumpbt_probe_early_hint">While the pump goes through the phone\'s services (about 20 s): the signal level every 3 s and one request for a faster interval.</string>
+    <!-- the bond lost with our services the first ones: no other app in the way (build 24) -->
+    <string name="mod_pumpbt_bond_lost_slow">The phone erased the pairing itself: the pump did not finish checking the phone within 30 seconds (weak signal or a slow check; no other app was in the way).</string>
 </resources>

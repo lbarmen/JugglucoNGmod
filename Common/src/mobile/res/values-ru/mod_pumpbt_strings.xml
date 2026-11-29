@@ -215,4 +215,13 @@
     <string name="mod_pumpbt_chip_off">Не запущена</string>
     <string name="mod_pumpbt_unit_units">ЕД</string>
     <string name="mod_pumpbt_unit_units_per_hour">ЕД/ч</string>
+    <string name="mod_pumpbt_section_probe">Проба связи</string>
+    <string name="mod_pumpbt_probe_hint">Для поиска причины, почему телефон забывает помпу. По умолчанию выключено; что ответила помпа — в журнале.</string>
+    <string name="mod_pumpbt_probe_timeout">Просить у помпы длинный тайм-аут потери сигнала</string>
+    <string name="mod_pumpbt_probe_timeout_hint">После каждого подключения просит службу NOS помпы держать связь 20 с без сигнала вместо 3 с (если откажет — 10 с). Если помпа примет — меньше обрывов и возвращений.</string>
+    <string name="mod_pumpbt_probe_drop">Один раз: помпа рвёт связь на 5-й секунде</string>
+    <string name="mod_pumpbt_probe_drop_hint">При следующем возвращении помпы, до шифрования, просит помпу саму разорвать связь. Покажет, можно ли так обойтись без выключения Bluetooth. После попытки выключится сам.</string>
+    <string name="mod_pumpbt_probe_early">Уровень сигнала, пока помпа проверяет телефон</string>
+    <string name="mod_pumpbt_probe_early_hint">Пока помпа перебирает службы телефона (около 20 с): уровень сигнала раз в 3 с и одна просьба о более частом обмене.</string>
+    <string name="mod_pumpbt_bond_lost_slow">Сопряжение стёр сам телефон: помпа не успела за 30 секунд проверить телефон (слабый сигнал или медленная проверка; другие приложения не мешали).</string>
 </resources>

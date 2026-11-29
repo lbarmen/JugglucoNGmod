@@ -93,4 +93,42 @@ class PumpGateTest {
         assertEquals(3, outlet.sent.size)
         assertTrue(journal.last().startsWith("ALLOWED subscription"))
     }
+
+    private val nos = PumpUuid.normalize(PumpUuid.NOS_PORT)
+    private val terminate = hex("030000000000000000")
+    private val observation = hex("01640064000000d007")
+
+    /** Link probe (build 24): NOS terminate is the one write before the serial number, in plaintext. */
+    @Test
+    fun nosTerminateBeforeTheSerialNumber() {
+        assertTrue(gate.writeBeforeSerial(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, terminate))
+        assertEquals(listOf("write $nos"), outlet.sent)
+        assertArrayEquals(terminate, outlet.payloads.single())
+        assertTrue(journal.last(), journal.last().startsWith("ALLOWED"))
+
+        // observation mode is no write before the serial number
+        val before = journal.size
+        assertFalse(gate.writeBeforeSerial(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation))
+        assertEquals(1, outlet.sent.size)
+        assertTrue(journal.drop(before).any { it.startsWith("BLOCKED") })
+    }
+
+    @Test
+    fun nosWritesWaitForTheSerialNumberAndFollowThePump() {
+        blocked(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation)
+        gate.serialVerified = true
+        // plain while the pump's own answer was plain
+        assertTrue(gate.write(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation))
+        assertArrayEquals(observation, outlet.payloads.single())
+        assertTrue(journal.last(), journal.last().startsWith("ALLOWED"))
+        // encrypted after an encrypted answer: needs the session, then ciphertext + sequence byte + 2-byte MAC
+        gate.nosEncrypted = true
+        val before = journal.size
+        assertFalse(gate.write(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation))
+        assertTrue(journal.drop(before).any { it.startsWith("BLOCKED") })
+        gate.crypt = SeqCrypt(ByteArray(16), ByteArray(8), 1)
+        assertTrue(gate.write(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation))
+        assertEquals(9 + 3, outlet.payloads.last().size)
+        assertNotEquals(observation.toList(), outlet.payloads.last().copyOf(9).toList())
+    }
 }

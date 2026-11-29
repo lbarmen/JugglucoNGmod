@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Based on iPump-mini (https://github.com/sgitaize/iPump-mini, commit 29aa932),
 // core/MiniMedKitKotlin/src/main/kotlin/de/sgitaize/minimedkit/PumpUuids.kt, by Simon Gutjahr.
-// Modified for JugglucoNGmod: package name only.
+// Modified for JugglucoNGmod: package name; the pump's NOS service (link probe, build 24).
 // GATT UUIDs of the 700-series pump and of the app side (OpenMinimed Documentation).
 package tk.glucodata.mod.pumpbt.core
 
@@ -42,6 +42,10 @@ object PumpUuid {
     const val CGM_SESSION_RUN_TIME = "2AAB"
     const val CGM_SPECIFIC_OPS_CP = "2AAC"
     val SENSOR_EXPIRATION = mdt("0202")
+
+    // Pump: Network Operational State (link parameters, "terminate connection"; OpenMinimed nos-service.md)
+    val NOS_SERVICE = mdt("0500")
+    val NOS_PORT = mdt("0510")
 
     // Shared
     const val RECORD_ACCESS_CP = "2A52"

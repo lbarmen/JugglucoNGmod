@@ -27,6 +27,7 @@ import tk.glucodata.mod.carelink.CareLinkSettings
 import tk.glucodata.mod.carelink.CareLinkStateStore
 import tk.glucodata.mod.carelink.CareLinkTheme
 import tk.glucodata.mod.carelink.PumpNow
+import tk.glucodata.mod.pumpbt.ble.PumpProbe
 import tk.glucodata.ui.JugglucoTheme
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -141,6 +142,7 @@ class PumpBtActivity : ComponentActivity() {
                         onSound = ::openChannelSettings,
                         onAcceptFront = { PumpBtSource.acceptFront(this) },
                         onBluetoothSettings = { launch { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
+                        onProbe = ::setProbe,
                     ),
                 )
             }
@@ -284,6 +286,18 @@ class PumpBtActivity : ComponentActivity() {
                 PumpBtSource.setVerbose(app, on)
             } catch (t: Throwable) {
                 PumpBtLog.w("detailed journal not switched (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** A switch of the link probe (build 24): saved off the main thread, in the order pressed, like [setVerbose]. */
+    private fun setProbe(which: PumpProbe, on: Boolean) {
+        val app = applicationContext
+        background.execute {
+            try {
+                PumpBtSource.setProbe(app, which, on)
+            } catch (t: Throwable) {
+                PumpBtLog.w("probe switch not switched (${t.javaClass.simpleName})")
             }
         }
     }

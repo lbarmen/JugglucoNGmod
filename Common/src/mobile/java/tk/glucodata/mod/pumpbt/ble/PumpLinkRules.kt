@@ -261,8 +261,9 @@ internal object PumpLinkRules {
 
     /**
      * The paired pump connected, and [STUCK_CHECK_MS] later the link is not encrypted and the pump asked our server
-     * nothing (it usually encrypts at about 20 s after reading our CCCD; 28.11): it hangs on a server in front of ours.
-     * Only written to the journal.
+     * nothing (it usually encrypts at about 20 s after reading our CCCD; 28.11): it hangs on a server in front of ours,
+     * or - with our services the first app services (build 24) - its walk through the phone's services is slow or
+     * stuck. Only written to the journal ([heldLine]).
      */
     fun pumpHeld(stillConnected: Boolean, bonded: Boolean, encryptedOrAsked: Boolean): Boolean = stillConnected && bonded && !encryptedOrAsked
 
@@ -302,13 +303,31 @@ internal object PumpLinkRules {
         "pairing request from $device (variant $variant)" + (if (afterMs != null) " $afterMs ms after it connected" else "") +
             " - only recorded, the system asks the person"
 
-    fun heldLine(device: String, seconds: Long): String =
-        "the pump $device has been connected $seconds s without encrypting the link or asking our server anything: " +
-            "most likely it hangs on another app's Bluetooth server in front of ours - Android removes the bond at 30 s, " +
-            "an app cannot drop the link before that"
+    /**
+     * The journal line of [pumpHeld]. [ourFirst] - our services are the first app services (SAKE at [handle], build 24):
+     * no other app's server stands in front, so the pump's walk through the phone's services is slow or stuck; else it
+     * most likely hangs on another app's server in front of ours (build 17).
+     */
+    fun heldLine(device: String, seconds: Long, ourFirst: Boolean = false, handle: Int = 0): String =
+        if (ourFirst) {
+            "the pump $device has been connected $seconds s without encrypting the link or asking our server anything: " +
+                "our services are the first app services (SAKE at handle $handle), so no other app's server stands in front - " +
+                "the pump's walk through the phone's services is slow or stuck (weak signal?); Android removes the bond at 30 s, " +
+                "an app cannot drop the link before that"
+        } else {
+            "the pump $device has been connected $seconds s without encrypting the link or asking our server anything: " +
+                "most likely it hangs on another app's Bluetooth server in front of ours - Android removes the bond at 30 s, " +
+                "an app cannot drop the link before that"
+        }
 
-    fun heldBondLossLine(device: String): String =
-        "Android removed the bond of $device right after it hung on another app's server: turn Bluetooth off and on, then pair again"
+    /** The journal line of [heldBondLoss]; [ourFirst] - as at [heldLine]: a slow walk, not another app's server. */
+    fun heldBondLossLine(device: String, ourFirst: Boolean = false): String =
+        if (ourFirst) {
+            "Android removed the bond of $device 30 s after it connected without encrypting (our services were the first - no " +
+                "other app in front): pair again"
+        } else {
+            "Android removed the bond of $device right after it hung on another app's server: turn Bluetooth off and on, then pair again"
+        }
 
     /** OMRON connect: its GATT server can hold the pump (it does not answer the pump's read). */
     const val OMRON_CONNECT = "com.omronhealthcare.omronconnect"

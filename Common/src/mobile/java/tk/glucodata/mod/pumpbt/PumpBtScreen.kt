@@ -65,6 +65,8 @@ import kotlinx.coroutines.flow.StateFlow
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.PumpNow
+import tk.glucodata.mod.pumpbt.ble.PumpProbe
+import tk.glucodata.mod.pumpbt.ble.PumpProbeSwitches
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.IconTile
@@ -123,6 +125,8 @@ internal class PumpBtScreenActions(
     val onAcceptFront: () -> Unit,
     /** The phone's Bluetooth settings (turn Bluetooth off and on). */
     val onBluetoothSettings: () -> Unit,
+    /** A switch of the link probe in the diagnostics (build 24); the default keeps places that build the class unchanged. */
+    val onProbe: (PumpProbe, Boolean) -> Unit = { _, _ -> },
 )
 
 /**
@@ -557,14 +561,16 @@ internal fun turnOnHintText(hint: PumpBtTurnOnHint): String = when (hint) {
 
 /**
  * "The phone forgot the pump" (BOND_LOST, journal 14): what to do and the pairing button (not pressable during a
- * pairing). Build 17: first why it went (Android removed it after the pump hung on another app's server) or, while
- * another app's server lies in front, to turn Bluetooth off and on before pairing.
+ * pairing). Build 17: first why it went (Android removed it after the pump hung on another app's server; build 24: or,
+ * with our services the first ones, after the pump's check of the phone did not finish in 30 s) or, while another
+ * app's server lies in front, to turn Bluetooth off and on before pairing.
  */
 @Composable
 private fun BondLostCard(state: PumpBtUiState, source: PumpBtSourceState, controls: PumpBtControls, actions: PumpBtScreenActions, now: Long) {
     UrgentCard(stringResource(R.string.mod_pumpbt_bond_lost_title), top = false) {
         if (PumpBtWindow.heldBondLoss(source, now)) {
-            Text(firstSentenceBold(stringResource(R.string.mod_pumpbt_bond_lost_held)), style = MaterialTheme.typography.bodyMedium)
+            val why = if (source.link.heldBondLossOurFirst) R.string.mod_pumpbt_bond_lost_slow else R.string.mod_pumpbt_bond_lost_held
+            Text(firstSentenceBold(stringResource(why)), style = MaterialTheme.typography.bodyMedium)
         } else if (source.link.front != null) {
             Text(stringResource(R.string.mod_pumpbt_front_pairing), style = MaterialTheme.typography.bodyMedium)
         }
@@ -768,8 +774,35 @@ private fun DiagnosticsSection(
         KeyRows(state, actions)
     }
     ValuesSection(source.link.values)
+    // the probe's switches write the link state too: not before the warnings
+    if (step != PumpBtWizardStep.WARNINGS) ProbeSection(source.probe, actions)
     // the journal's switch, Share and Clear write the link state: not before the warnings (critic G2, N-2)
     if (step != PumpBtWizardStep.WARNINGS) JournalSection(journal, source, actions)
+}
+
+/** The link probe (build 24, "the phone forgets the pump"): three switches, all off by default; the journal tells the rest. */
+@Composable
+private fun ProbeSection(p: PumpProbeSwitches, actions: PumpBtScreenActions) {
+    SectionLabel(stringResource(R.string.mod_pumpbt_section_probe))
+    BtHint(stringResource(R.string.mod_pumpbt_probe_hint))
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_timeout),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_timeout_hint),
+        checked = p.longTimeout,
+        onCheckedChange = { actions.onProbe(PumpProbe.LONG_TIMEOUT, it) },
+    )
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_drop),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_drop_hint),
+        checked = p.dropOnce,
+        onCheckedChange = { actions.onProbe(PumpProbe.DROP_ONCE, it) },
+    )
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_early),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_early_hint),
+        checked = p.earlyClient,
+        onCheckedChange = { actions.onProbe(PumpProbe.EARLY_CLIENT, it) },
+    )
 }
 
 @Composable
