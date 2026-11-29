@@ -597,8 +597,26 @@ internal object PumpBtWindow {
     /** An app whose GATT server held the pump is installed (OMRON connect): the window gives a hint. */
     fun foreignAppHint(source: PumpBtSourceState): Boolean = source.foreignApps.isNotEmpty()
 
-    /** The state section (link, last reading, permanent operation, cards): once paired, or with the source on. */
+    /**
+     * The pump card, permanent operation, the cards under them and the settings: once paired, or with the source on
+     * (window variant A, 29.11: a newcomer sees only the wizard and the folded diagnostics).
+     */
     fun stateShown(step: PumpBtWizardStep): Boolean = step == PumpBtWizardStep.NONE || step == PumpBtWizardStep.PAIRED
+
+    /** The wizard's "Step N of 4": before you start, the phone, the pairing, paired. */
+    const val WIZARD_STEPS = 4
+
+    /** N in "Step N of 4": the start, the key database and the pairing are one step, the pairing; 0 - no wizard. */
+    fun wizardStepNumber(step: PumpBtWizardStep): Int = when (step) {
+        PumpBtWizardStep.WARNINGS -> 1
+        PumpBtWizardStep.PHONE -> 2
+        PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING -> 3
+        PumpBtWizardStep.PAIRED -> WIZARD_STEPS
+        PumpBtWizardStep.NONE -> 0
+    }
+
+    /** The pump card's numbers are faded while the pump is not connected: they are from the last reading. */
+    fun valuesFaded(status: PumpBtLinkStatus): Boolean = status != PumpBtLinkStatus.CONNECTED
 
     /**
      * "Pair again" with the source on (the lost-bond card, the diagnostics) goes on: the window shows the wizard's
