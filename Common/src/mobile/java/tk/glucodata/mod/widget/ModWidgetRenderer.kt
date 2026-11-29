@@ -101,13 +101,18 @@ object ModWidgetRenderer {
         // The small lines (delta, status, the pump's active insulin): all of them stay inside the number's line or the
         // height.
         val room = max(valueLine, innerH)
-        fun smallSizeFor(textLines: Int): Float {
+        // TOP: with the pump's line the three small lines stay within the number's line (smaller if need be), so the
+        // chart under them keeps its height; without it - as before
+        val isTop = settings.layout == ModWidgetLayout.TOP
+        val iobRoom = if (isTop) min(valueLine, room) else room
+        fun smallSizeFor(textLines: Int, r: Float = room): Float {
             val size = (valueSize * 0.38f).coerceIn(9f * d, 15f * d)
             val h = lineHeight(smallPaint(size))
-            return if (textLines > 0 && h * textLines > room) size * room / (h * textLines) else size
+            return if (textLines > 0 && h * textLines > r) size * r / (h * textLines) else size
         }
         var iobLine = frame.iobText?.takeIf { it.isNotBlank() }
-        var smallSize = smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText, iobLine).size)
+        var smallSize = if (iobLine != null) smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText, iobLine).size, iobRoom)
+        else smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText).size)
         var sp = smallPaint(smallSize)
         var smallLine = lineHeight(sp)
 
@@ -154,6 +159,7 @@ object ModWidgetRenderer {
             if (lines.isNotEmpty() && avail >= 3f * smallSize) {
                 val colH = smallLine * lines.size
                 var y = (centerY - colH / 2).coerceIn(top, max(top, h - padY - colH))
+                if (isTop && iobLine != null) y = min(y, max(top, top + valueLine - colH))
                 if (frame.deltaText != null) {
                     // a narrow widget drops the unit before it cuts the number
                     val short = if (sp.measureText(frame.deltaText) > avail) frame.deltaText.substringBefore(' ') else frame.deltaText

@@ -143,6 +143,7 @@ data class ModWidgetFrame(
                     val ageText = if (minutes == 0) texts.justNow() else texts.minutesAgo(minutes)
                     val trend = ModWidgetMath.trend(input.rate)
                     val iob = input.iobText?.takeIf { it.isNotBlank() }
+                    // spoken even when a narrow widget has no room to draw it: TalkBack reads the whole state
                     val description = listOfNotNull(
                         "${input.valueText} ${texts.unit(input.isMmol)}",
                         trend?.let { texts.trend(it) },

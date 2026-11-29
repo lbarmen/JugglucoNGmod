@@ -161,6 +161,15 @@ class ModWidgetRenderTest {
         assertNull(narrowWith.iobText)
         assertEquals(narrowWithout.smallSizePx, narrowWith.smallSizePx, 0.01f)
         assertEquals(narrowWithout.statusText, narrowWith.statusText)
+        // the chart under the number (TOP) keeps its height with the pump's line, which stays in the number's line
+        val top = ModWidgetSettings(layout = ModWidgetLayout.TOP)
+        for (h in listOf(48f, 56f, 60f, 80f, 130f)) {
+            val with = ModWidgetRenderer.layout(frame(withIob(inRange, "IOB 2.4 (16:40)"), top), px(340f), px(h), density)
+            val without = ModWidgetRenderer.layout(frame(inRange, top), px(340f), px(h), density)
+            assertTrue("TOP ${h}dp: chart lower with the pump's line", (with.chart?.height() ?: 0f) >= (without.chart?.height() ?: 0f) - 0.5f)
+            assertEquals("TOP ${h}dp: pump line", "IOB 2.4 (16:40)", with.iobText)
+            assertTrue("TOP ${h}dp: pump line past the number's line", with.iob!!.bottom <= with.value!!.bottom + 0.5f)
+        }
         // drawn: the line's pixels are there
         val bmp = ModWidgetRenderer.render(frame(withIob(inRange), ModWidgetSettings()), px(340f), px(56f), density)
         var lit = 0
