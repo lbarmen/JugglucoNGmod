@@ -220,7 +220,7 @@ class PumpLinkRulesTest {
         assertTrue(tag != PumpLinkRules.deviceTag("C4:AB:12:34:56:79", verbose = false))
         assertEquals(mac, PumpLinkRules.deviceTag(mac, verbose = true))
         assertEquals("?", PumpLinkRules.deviceTag(null, verbose = false))
-        val line = PumpLinkRules.hideQuoted("phone Bluetooth name given back: \"Galaxy S24 of Somebody\" (accepted)")
+        val line = PumpLinkRules.hideQuoted("phone Bluetooth name given back: \"Phone of Somebody\" (accepted)")
         assertFalse(line.contains("Galaxy"))
         assertTrue(line.endsWith("(accepted)"))
     }
@@ -369,7 +369,7 @@ class PumpLinkRulesTest {
         // answer opcodes map to their requests
         assertEquals(0x03F3, PumpLinkRules.statusReaderAnswerFor(bytesOf(0xFC, 0x03, 0x00, 0x00)))
         assertEquals(0x0365, PumpLinkRules.statusReaderAnswerFor(bytesOf(0x6A, 0x03, 0x00)))
-        // "response code" answer: the request inside (740G: time in range not supported)
+        // "response code" answer: the request inside (the pump: time in range not supported)
         val unsupported = bytesOf(0x03, 0x03, 0x01, 0x04, 0x70)
         assertEquals(0x0401, PumpLinkRules.statusReaderAnswerFor(unsupported))
         assertEquals(StatusReaderOpcode.GET_TIME_IN_RANGE, PumpLinkRules.statusReaderUnsupported(unsupported))

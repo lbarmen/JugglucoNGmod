@@ -594,7 +594,7 @@ internal object PumpBtWindow {
         return at != null && nowMs - at in 0..HELD_SHOWN_MS
     }
 
-    /** An app whose GATT server held the pump is installed (OMRON connect): the window gives a hint. */
+    /** An app whose GATT server can hold the pump is installed ([PumpLinkRules.KNOWN_HOLDERS]): the window gives a hint. */
     fun foreignAppHint(source: PumpBtSourceState): Boolean = source.foreignApps.isNotEmpty()
 
     /**

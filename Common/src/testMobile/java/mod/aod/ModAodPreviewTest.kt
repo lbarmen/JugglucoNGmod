@@ -141,7 +141,7 @@ class ModAodPreviewTest {
     /** The overlay's top on the screen: upstream's "Bottom" - gravity BOTTOM, 100 px above the bottom edge. */
     private fun overlayTop(overlay: Bitmap): Int = dm.heightPixels - 100 - overlay.height
 
-    /** Samsung's own always-on clock, roughly where the owner's photo has it (26.11): the upper third. */
+    /** Samsung's own always-on clock, roughly where a test phone has it (26.11): the upper third. */
     private fun drawSamsungClock(canvas: Canvas, w: Int, h: Int, density: Float, color: Int) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
         p.textSize = 84f * density

@@ -65,7 +65,7 @@ internal enum class PumpBtAlertKind {
     /** Another app's GATT server lies in front of ours: the pump is not called. */
     FOREIGN_SERVER,
 
-    /** An app whose GATT server held the pump (OMRON connect) is installed: told once. */
+    /** An app whose GATT server can hold the pump ([PumpLinkRules.KNOWN_HOLDERS]) is installed: told once. */
     FOREIGN_APP,
 }
 
@@ -677,7 +677,7 @@ internal object PumpBtSource {
         scope.launch {
             if (!s.foreignAppTold && sendAlert(c, PumpBtAlert(PumpBtAlertKind.FOREIGN_APP))) {
                 s.foreignAppTold = true
-                journal("OMRON connect is installed: its Bluetooth server held the pump on 28.11 - told once")
+                journal("OMRON connect is installed: its Bluetooth server can hold the pump - told once")
             }
         }
     }
