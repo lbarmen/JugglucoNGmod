@@ -125,7 +125,7 @@ internal class PumpBtScreenActions(
     val onAcceptFront: () -> Unit,
     /** The phone's Bluetooth settings (turn Bluetooth off and on). */
     val onBluetoothSettings: () -> Unit,
-    /** A switch of the link probe in the diagnostics (build 24); the default keeps places that build the class unchanged. */
+    /** A switch of the link probe in the diagnostics (builds 24-25); the default keeps places that build the class unchanged. */
     val onProbe: (PumpProbe, Boolean) -> Unit = { _, _ -> },
 )
 
@@ -780,7 +780,7 @@ private fun DiagnosticsSection(
     if (step != PumpBtWizardStep.WARNINGS) JournalSection(journal, source, actions)
 }
 
-/** The link probe (build 24, "the phone forgets the pump"): three switches, all off by default; the journal tells the rest. */
+/** The link probe (builds 24-25, "the phone forgets the pump"): five switches, all off by default; the journal tells the rest. */
 @Composable
 private fun ProbeSection(p: PumpProbeSwitches, actions: PumpBtScreenActions) {
     SectionLabel(stringResource(R.string.mod_pumpbt_section_probe))
@@ -796,6 +796,18 @@ private fun ProbeSection(p: PumpProbeSwitches, actions: PumpBtScreenActions) {
         subtitle = stringResource(R.string.mod_pumpbt_probe_drop_hint),
         checked = p.dropOnce,
         onCheckedChange = { actions.onProbe(PumpProbe.DROP_ONCE, it) },
+    )
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_rescue),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_rescue_hint),
+        checked = p.rescue,
+        onCheckedChange = { actions.onProbe(PumpProbe.RESCUE, it) },
+    )
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_coded),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_coded_hint),
+        checked = p.codedPhy,
+        onCheckedChange = { actions.onProbe(PumpProbe.CODED_PHY, it) },
     )
     SettingsSwitchItem(
         title = stringResource(R.string.mod_pumpbt_probe_early),

@@ -113,6 +113,14 @@ class PumpGateTest {
         assertTrue(journal.drop(before).any { it.startsWith("BLOCKED") })
     }
 
+    /** Link probe (build 25): the NOS port's subscription goes before the serial number, like every listed one. */
+    @Test
+    fun nosSubscriptionBeforeTheSerialNumber() {
+        assertTrue(gate.subscribe(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT))
+        assertEquals(listOf("subscribe $nos"), outlet.sent)
+        assertTrue(journal.last().startsWith("ALLOWED subscription"))
+    }
+
     @Test
     fun nosWritesWaitForTheSerialNumberAndFollowThePump() {
         blocked(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation)

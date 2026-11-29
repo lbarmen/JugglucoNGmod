@@ -2,8 +2,9 @@
 // Based on iPump-mini (https://github.com/sgitaize/iPump-mini, commit 29aa932),
 // core/MiniMedKitKotlin/src/main/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicy.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package name; English reasons; CGM RACP and CGM subscriptions removed (the trial does
-// not read the Medtronic sensor); IDD Features readable; DevModeGuard removed; the pump's NOS port readable and two
-// exact NOS writes allowed - link parameters and "terminate connection" (link probe, build 24).
+// not read the Medtronic sensor); IDD Features readable; DevModeGuard removed; the pump's NOS port readable and
+// subscribable (build 25) and two exact NOS writes allowed - link parameters and "terminate connection" (link probe,
+// builds 24-25).
 //
 // Read only. Every GATT write towards the pump has to pass this policy. It is an allowlist:
 // anything that is not listed here explicitly is blocked. Writes are checked on the
@@ -39,6 +40,8 @@ object ReadOnlyPolicy {
         PumpUuid.RECORD_ACCESS_CP,
         PumpUuid.IDD_STATUS_READER_CP, PumpUuid.IDD_STATUS_CHANGED,
         PumpUuid.GST_BATTERY_LEVEL, PumpUuid.BATTERY_LEVEL, PumpUuid.IDD_HISTORY_DATA,
+        // the pump's NOS port (link probe, build 25): its answers come as notifications - without them the pump refuses writes (253)
+        PumpUuid.NOS_PORT,
     ).map(PumpUuid::normalize).toSet()
 
     /** Characteristics we may read. */

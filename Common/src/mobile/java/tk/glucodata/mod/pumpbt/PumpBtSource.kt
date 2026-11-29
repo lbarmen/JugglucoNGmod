@@ -444,7 +444,7 @@ internal object PumpBtSource {
         _state.update { it.copy(verbose = on, journalHasDetail = s.journalHasDetail) }
     }
 
-    /** A switch of the link probe (build 24), off by default; the link reads it when it needs it. */
+    /** A switch of the link probe (builds 24-25), off by default; the link reads it when it needs it. */
     fun setProbe(context: Context, which: PumpProbe, on: Boolean) {
         val c = attach(context)
         val s = store(c)
@@ -460,6 +460,14 @@ internal object PumpBtSource {
             PumpProbe.EARLY_CLIENT -> {
                 s.probeEarlyClient = on
                 "early client"
+            }
+            PumpProbe.RESCUE -> {
+                s.probeRescue = on
+                "rescue the pairing"
+            }
+            PumpProbe.CODED_PHY -> {
+                s.probeCodedPhy = on
+                "long-range mode"
             }
         }
         journal("probe switch $name: " + if (on) "on" else "off")

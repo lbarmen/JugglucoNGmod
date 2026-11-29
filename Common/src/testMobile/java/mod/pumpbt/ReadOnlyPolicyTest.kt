@@ -3,7 +3,7 @@
 // core/MiniMedKitKotlin/src/test/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicyTest.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package; JUnit asserts instead of kotlin.test; CGM RACP and CGM subscriptions are now
 // blocked; IDD Features readable; DevModeGuard test removed; more blocked cases (Reset Status, Delete, Abort, wrong
-// length, unknown characteristic); the NOS port of the link probe (build 24).
+// length, unknown characteristic); the NOS port of the link probe (builds 24-25).
 package mod.pumpbt
 
 import org.junit.Assert.assertFalse
@@ -85,7 +85,7 @@ class ReadOnlyPolicyTest {
         assertFalse(ReadOnlyPolicy.maySubscribe(PumpUuid.IDD_COMMAND_DATA))
     }
 
-    /** Link probe (build 24): the pump's NOS port - readable, two exact link writes, nothing else. */
+    /** Link probe (builds 24-25): the pump's NOS port - readable, subscribable, two exact link writes, nothing else. */
     @Test
     fun nosPortOnlyTheTwoLinkWrites() {
         // observation mode in Bluetooth units: 125 ms, latency 0, 20 s; terminate connection
@@ -120,6 +120,7 @@ class ReadOnlyPolicyTest {
         assertFalse(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.IDD_SERVICE, PumpUuid.RECORD_ACCESS_CP, hex("33690f"))))
 
         assertTrue(ReadOnlyPolicy.mayRead(PumpUuid.NOS_PORT))
-        assertFalse(ReadOnlyPolicy.maySubscribe(PumpUuid.NOS_PORT))
+        // build 25: its answers come as notifications
+        assertTrue(ReadOnlyPolicy.maySubscribe(PumpUuid.NOS_PORT))
     }
 }

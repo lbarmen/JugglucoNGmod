@@ -245,15 +245,19 @@
     <!-- units of a pump tile, after a big number -->
     <string name="mod_pumpbt_unit_units">U</string>
     <string name="mod_pumpbt_unit_units_per_hour">U/h</string>
-    <!-- link probe in the diagnostics (build 24, "the phone forgets the pump"); all switches off by default -->
+    <!-- link probe in the diagnostics (builds 24-25, "the phone forgets the pump"); all switches off by default -->
     <string name="mod_pumpbt_section_probe">Link probe</string>
-    <string name="mod_pumpbt_probe_hint">For finding out why the phone forgets the pump. All off by default. A switched-on probe sends the pump only radio-link requests - it never changes doses or the pump\'s settings; the pump\'s answers are in the journal.</string>
+    <string name="mod_pumpbt_probe_hint">For finding out why the phone forgets the pump. All off by default; a switch stays on until you turn it off (except the one-time switch). A switched-on probe sends the pump only radio-link requests - it never changes doses or the pump\'s settings; the pump\'s answers are in the journal. If the link with the pump gets worse, turn everything off.</string>
     <string name="mod_pumpbt_probe_timeout">Ask the pump to wait longer for the signal</string>
-    <string name="mod_pumpbt_probe_timeout_hint">After every connection the pump (its NOS link service) is asked to keep the link through up to 20 s without signal instead of 3 s; if it refuses, up to 10 s. If the pump agrees, there may be fewer drops - that is what this finds out.</string>
-    <string name="mod_pumpbt_probe_drop">Once: the pump drops the link at second 5</string>
-    <string name="mod_pumpbt_probe_drop_hint">On the pump\'s next return, before encryption, asks the pump to end the link itself - the link is gone for a few seconds and comes back by itself. Shows whether the pump accepts such a request. Switches itself off after the try.</string>
+    <string name="mod_pumpbt_probe_timeout_hint">After every connection the probe subscribes to the answers of the pump\'s link service (NOS) and asks it to keep the link through up to 20 s without signal instead of 3 s; if it refuses, up to 10 s. If the pump agrees, there may be fewer drops, but the app notices a real drop later - up to 20 s. That is what this finds out.</string>
+    <string name="mod_pumpbt_probe_drop">Once: the pump drops the link (about second 5)</string>
+    <string name="mod_pumpbt_probe_drop_hint">On the pump\'s next return, before encryption, subscribes to the answers of its link service and asks the pump to end the link itself - the link is gone for a few seconds and comes back by itself. Shows whether the pump accepts such a request before encryption. Switches itself off after the try; also without a try if the pump refuses the subscription - that is an answer too.</string>
     <string name="mod_pumpbt_probe_early">Signal level while the pump checks the phone</string>
     <string name="mod_pumpbt_probe_early_hint">While the pump goes through the phone\'s services (about 20 s): the signal level every 3 s and one request to exchange data more often.</string>
+    <string name="mod_pumpbt_probe_rescue">Rescue the pairing</string>
+    <string name="mod_pumpbt_probe_rescue_hint">If the pump has not finished checking the phone 24 seconds after it connected (a weak signal), asks it to end the link itself - before second 30, when the phone would erase the pairing. The pump comes back by itself and checks the phone again. Works only if the pump accepts such a request (the journal shows it after the one-time switch); at the very edge of the signal the request may not get through.</string>
+    <string name="mod_pumpbt_probe_coded">Long-range radio mode</string>
+    <string name="mod_pumpbt_probe_coded_hint">At every connection of the pump asks to move the link to the long-range Bluetooth mode (LE Coded): it reaches further, data goes more slowly. Whether the pump has it is not known - the journal tells.</string>
     <!-- the bond lost with our services the first ones: no other app in the way (build 24) -->
     <string name="mod_pumpbt_bond_lost_slow">The phone erased the pairing itself: the pump did not finish checking the phone within 30 seconds. It looks like a weak signal or a slow check; other apps\' services were not in its way (by our check).</string>
 </resources>

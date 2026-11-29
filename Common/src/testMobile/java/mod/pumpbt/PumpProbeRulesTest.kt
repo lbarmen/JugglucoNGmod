@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.mod.pumpbt.ble.EarlyNos
 import tk.glucodata.mod.pumpbt.ble.NosUnits
 import tk.glucodata.mod.pumpbt.ble.NosValue
 import tk.glucodata.mod.pumpbt.ble.PumpConnParams
@@ -17,7 +18,8 @@ import java.util.Locale
 
 /**
  * JugglucoNGmod, pump over Bluetooth: the link probe of build 24 - the pump's NOS values, their units, the write that
- * asks a longer signal-loss timeout, whether it was taken, and the journal lines. Made-up devices only.
+ * asks a longer signal-loss timeout, whether it was taken, and the journal lines; build 25 - the switches, the early
+ * NOS subscription, "drop once" after it, "rescue the pairing" and the long-range PHY. Made-up devices only.
  */
 class PumpProbeRulesTest {
 
@@ -179,14 +181,14 @@ class PumpProbeRulesTest {
                 "device-1", 125_000, 8, PumpConnParams(100, 0, 2000, 0), "NOS asked 20000 ms: taken", PumpProbeSwitches(longTimeout = true),
             )
             assertEquals(
-                "link of device-1 ended after 2 min 5 s (status 8); signal-loss timeout then: 20000 ms (Android's report); " +
-                    "NOS asked 20000 ms: taken; probe switches: timeout on, drop off, early off",
+                "link of device-1 ended after 2 min 5 s (status 8, signal lost); signal-loss timeout then: 20000 ms (Android's report); " +
+                    "NOS asked 20000 ms: taken; probe switches: timeout on, drop off, early off, rescue off, long range off",
                 link,
             )
             val unreported = PumpProbeRules.linkLine("device-1", 59_999, 19, null, null, PumpProbeSwitches(dropOnce = true, earlyClient = true))
             assertEquals(
-                "link of device-1 ended after 0 min 59 s (status 19); signal-loss timeout then: not reported by Android " +
-                    "(3000 ms in the record of 2026-11-28); probe switches: timeout off, drop on, early on",
+                "link of device-1 ended after 0 min 59 s (status 19, the pump ended the link); signal-loss timeout then: not reported by Android " +
+                    "(3000 ms in the record of 2026-11-28); probe switches: timeout off, drop on, early on, rescue off, long range off",
                 unreported,
             )
         } finally {
@@ -221,5 +223,241 @@ class PumpProbeRulesTest {
         val notTaken = PumpProbeRules.nosAfterLine(10_000, null, NosValue(1, 100, 100, 0, 300), NosUnits.BLUETOOTH, PumpProbeRules.NosVerdict.NOT_TAKEN, null)
         assertTrue(notTaken, notTaken.contains("not taken (Android's report: none; the pump's port now: observation 100/100/0/300 = "))
         assertTrue(PumpProbeRules.nosAfterLine(10_000, null, null, null, PumpProbeRules.NosVerdict.CANNOT_TELL, null).contains("cannot tell"))
+    }
+
+    // MARK: - Build 25
+
+    private fun german(block: () -> Unit) {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.GERMANY)
+        try {
+            block()
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    /** An early NOS part of a link that connected at 0 ms. */
+    private fun early(
+        subscribeAt: Long? = 100, status: Int? = null, answerAt: Long? = null, sakeAt: Long? = null,
+        walkEndedAt: Long? = null, walkEnding: String? = null,
+    ) = EarlyNos("device-1", 0).also {
+        it.subscribeAtMs = subscribeAt
+        it.subscribeStatus = status
+        it.subscribeAnswerAtMs = answerAt
+        it.sakeAtMs = sakeAt
+        it.walkEndedAtMs = walkEndedAt
+        it.walkEnding = walkEnding
+    }
+
+    @Test
+    fun switchesSayWhatTheyNeed() {
+        val off = PumpProbeSwitches()
+        assertFalse(off.needsEarlyClient)
+        assertFalse(off.watchesWalk)
+        val rescue = PumpProbeSwitches(rescue = true)
+        assertTrue(rescue.needsEarlyClient)
+        assertTrue(rescue.watchesWalk)
+        val coded = PumpProbeSwitches(codedPhy = true)
+        assertFalse(coded.needsEarlyClient)
+        assertTrue(coded.watchesWalk)
+        for (s in listOf(PumpProbeSwitches(earlyClient = true), PumpProbeSwitches(dropOnce = true))) {
+            assertTrue(s.needsEarlyClient)
+            assertTrue(s.watchesWalk)
+        }
+    }
+
+    @Test
+    fun dropOnceOnlyAfterTheSubscription() = german {
+        val keep = PumpProbeRules.DropStep.KEEP_ON
+        fun step(e: EarlyNos?, client: Boolean = true, port: Boolean = true, since: Long = 5_000) =
+            PumpProbeRules.dropStep(e, client, port, since)
+
+        val noEarly = step(null)
+        assertEquals(keep, noEarly.first)
+        assertTrue(noEarly.second, noEarly.second.contains("NOS port"))
+        val noClient = step(early(status = 0, answerAt = 400), client = false)
+        assertEquals(keep, noClient.first)
+        assertTrue(noClient.second, noClient.second.contains("no early client"))
+        assertEquals(keep, step(early(status = 0, answerAt = 400), port = false).first)
+        val notAsked = step(early(subscribeAt = null))
+        assertEquals(keep, notAsked.first)
+        assertTrue(notAsked.second, notAsked.second.contains("not asked"))
+        assertEquals(PumpProbeRules.DropStep.WAIT, step(early()).first)
+        val unanswered = step(early(), since = 25_001)
+        assertEquals(keep, unanswered.first)
+        assertTrue(unanswered.second, unanswered.second.contains("unanswered at 25.0 s"))
+        val pendingAfterWalk = step(early(walkEndedAt = 6_000, walkEnding = "walk complete (MTU 185)"), since = 6_000)
+        assertEquals(keep, pendingAfterWalk.first)
+        assertTrue(pendingAfterWalk.second, pendingAfterWalk.second.contains("unanswered at 6.0 s"))
+        val notStarted = step(early(status = PumpProbeRules.NOT_STARTED, answerAt = 200))
+        assertEquals(keep, notStarted.first)
+        assertTrue(notStarted.second, notStarted.second.contains("not started on the phone"))
+        val refused = step(early(status = 15, answerAt = 400))
+        assertEquals(PumpProbeRules.DropStep.SWITCH_OFF, refused.first)
+        assertTrue(refused.second, refused.second.contains("status 15"))
+        val late = step(early(status = 0, answerAt = 21_000, sakeAt = 20_800))
+        assertEquals(PumpProbeRules.DropStep.SWITCH_OFF, late.first)
+        assertTrue(late.second, late.second.contains("only after its SAKE subscription"))
+        val walkOver = step(
+            early(subscribeAt = 17_000, status = 0, answerAt = 18_500, walkEndedAt = 18_000, walkEnding = "walk complete (MTU 185)"),
+        )
+        assertEquals(keep, walkOver.first)
+        assertTrue(walkOver.second, walkOver.second.contains("walk had ended (walk complete (MTU 185))"))
+        // build 25, round 3: only a prompt answer (within 3 s of the request) lets the drop go
+        val slow = step(early(subscribeAt = 100, status = 0, answerAt = 3_600))
+        assertEquals(keep, slow.first)
+        assertTrue(slow.second, slow.second.contains("only after 3.5 s"))
+        assertEquals(PumpProbeRules.DropStep.ASK, step(early(subscribeAt = 100, status = 0, answerAt = 3_000)).first)
+        assertEquals(PumpProbeRules.DropStep.ASK, step(early(status = 0, answerAt = 400, sakeAt = 21_000)).first)
+        val tooLate = step(early(status = 0, answerAt = 400), since = 26_000)
+        assertEquals(keep, tooLate.first)
+        assertTrue(tooLate.second, tooLate.second.contains("too late (26.0 s)"))
+        val asked = early(status = 0, answerAt = 400).also {
+            it.terminateAtMs = 24_000
+            it.terminateWhy = "rescue"
+        }
+        val again = step(asked)
+        assertEquals(keep, again.first)
+        assertTrue(again.second, again.second.contains("(rescue)"))
+    }
+
+    @Test
+    fun rescueNeedsTheSubscription() {
+        assertNull(PumpProbeRules.rescueBlocked(early(status = 0, answerAt = 400), true, true))
+        assertEquals("no early client on the pump's link", PumpProbeRules.rescueBlocked(early(status = 0, answerAt = 400), false, true))
+        assertEquals("the pump's NOS port was not found", PumpProbeRules.rescueBlocked(early(status = 0, answerAt = 400), true, false))
+        assertEquals("the pump's NOS port was not found", PumpProbeRules.rescueBlocked(null, true, true))
+        assertEquals("the NOS subscription was not asked", PumpProbeRules.rescueBlocked(early(subscribeAt = null), true, true))
+        assertEquals("the NOS subscription is unanswered", PumpProbeRules.rescueBlocked(early(), true, true))
+        assertEquals(
+            "the NOS subscription was not started on the phone",
+            PumpProbeRules.rescueBlocked(early(status = PumpProbeRules.NOT_STARTED, answerAt = 200), true, true),
+        )
+        assertEquals("the pump refused the NOS subscription (status 5)", PumpProbeRules.rescueBlocked(early(status = 5, answerAt = 400), true, true))
+        val asked = early(status = 0, answerAt = 400).also {
+            it.terminateAtMs = 5_000
+            it.terminateWhy = "drop once"
+        }
+        assertEquals("the link end was asked already (drop once)", PumpProbeRules.rescueBlocked(asked, true, true))
+    }
+
+    @Test
+    fun earlyNosLines() = german {
+        assertEquals(
+            "probe: subscribing to the pump's NOS port during its walk (0.1 s after it connected): queued",
+            PumpProbeRules.earlySubscribeLine(120, true),
+        )
+        val before = PumpProbeRules.earlySubscribedLine(early(subscribeAt = 150, status = 0, answerAt = 400))
+        assertTrue(before, before.endsWith("during its walk)"))
+        assertTrue(before, before.contains("status 0 after 250 ms (0.4 s after it connected"))
+        val after = PumpProbeRules.earlySubscribedLine(early(subscribeAt = 150, status = 0, answerAt = 21_000, sakeAt = 20_800))
+        assertTrue(after, after.contains("after its SAKE subscription - Android may have held it until encryption"))
+        val afterWalk = PumpProbeRules.earlySubscribedLine(
+            early(subscribeAt = 150, status = 0, answerAt = 18_500, walkEndedAt = 18_000, walkEnding = "walk complete (MTU 185)"),
+        )
+        assertTrue(afterWalk, afterWalk.contains("after its walk ended (walk complete (MTU 185), at 18.0 s), before its SAKE subscription"))
+
+        assertEquals(
+            "probe: asking the pump to end the link (NOS 0x03, rescue) 24.0 s after it connected, before its SAKE subscription: queued",
+            PumpProbeRules.terminateAskLine("rescue", 24_000, true),
+        )
+        assertEquals(
+            "probe: the pump answered the drop once request with status 0 after 260 ms",
+            PumpProbeRules.terminateAnswerLine("drop once", 0, 260),
+        )
+        assertEquals("probe rescue: the pump is not asked to end the link - x", PumpProbeRules.rescueNotLine("x"))
+
+        assertEquals("early NOS: not subscribed", PumpProbeRules.earlyText(early(subscribeAt = null), 10_000))
+        assertEquals("early NOS: subscription unanswered", PumpProbeRules.earlyText(early(), 10_000))
+        assertEquals(
+            "early NOS: subscription not started on the phone",
+            PumpProbeRules.earlyText(early(status = PumpProbeRules.NOT_STARTED, answerAt = 200), 10_000),
+        )
+        assertTrue(PumpProbeRules.earlyText(early(status = 0, answerAt = 21_000, sakeAt = 20_800), 30_000).endsWith("(after the SAKE subscription)"))
+        val rescued = early(status = 0, answerAt = 400).also {
+            it.terminateWhy = "rescue"
+            it.terminateAtMs = 24_000
+            it.terminateQueued = true
+            it.terminateStatus = 0
+            it.terminateAnswerAtMs = 24_260
+        }
+        assertEquals(
+            "early NOS: subscription status 0 at 0.4 s; rescue asked at 24.0 s, answered status 0 after 260 ms; " +
+                "the link ended 0.9 s after the request",
+            PumpProbeRules.earlyText(rescued, 24_900),
+        )
+        val notSent = early(status = 0, answerAt = 400).also {
+            it.terminateWhy = "drop once"
+            it.terminateAtMs = 5_000
+            it.terminateQueued = false
+        }
+        val text = PumpProbeRules.earlyText(notSent, 6_000)
+        assertTrue(text, text.contains("(not sent)") && text.contains("no answer"))
+    }
+
+    @Test
+    fun phyLines() = german {
+        assertEquals("LE 1M", PumpProbeRules.phyName(1))
+        assertEquals("LE 2M", PumpProbeRules.phyName(2))
+        assertEquals("LE Coded", PumpProbeRules.phyName(3))
+        assertEquals("PHY 9", PumpProbeRules.phyName(9))
+        assertTrue(PumpProbeRules.phyAskLine(2000, null).endsWith("handed to Android"))
+        assertTrue(PumpProbeRules.phyAskLine(2000, "SecurityException").endsWith("not asked (SecurityException)"))
+        assertEquals(
+            "probe PHY of device-1: now tx LE Coded, rx LE Coded (status 0, server), 2400 ms after it connected",
+            PumpProbeRules.phyLine("device-1", 3, 3, 0, 2400, "server", false),
+        )
+        assertTrue(PumpProbeRules.phyLine("device-1", 1, 1, 0, null, "client", true).contains("reads"))
+        assertEquals("the pump took the long-range mode at 2.4 s", PumpProbeRules.phyOutcome(3, 3, 0, 2400))
+        assertEquals("PHY at 2.4 s: tx LE 1M, rx LE 1M", PumpProbeRules.phyOutcome(1, 1, 0, 2400))
+        assertEquals("PHY change refused at 2.4 s (status 26)", PumpProbeRules.phyOutcome(3, 3, 0x1A, 2400))
+        assertEquals("PHY then: tx LE Coded, rx LE Coded (Android's report)", PumpProbeRules.phyThen(3, 3))
+    }
+
+    @Test
+    fun nosSubscriptionAndNotificationLines() = german {
+        assertTrue(PumpProbeRules.nosSubscribeLine().startsWith("probe NOS: subscribing to the port's notifications before the write"))
+        assertEquals("probe NOS: the subscription was answered with status 0 after 240 ms", PumpProbeRules.nosSubscribedLine(0, 240))
+        val notified = PumpProbeRules.nosNotifiedLine(NosValue(1, 100, 100, 0, 2000), false, NosUnits.BLUETOOTH, "01640064000000d007", 9)
+        assertTrue(notified, notified.contains("notified observation 100/100/0/2000 (plain, raw 01640064000000d007) = interval 125.00-125.00 ms"))
+        assertTrue(notified, notified.contains("signal-loss timeout 20000 ms"))
+        assertEquals(
+            "probe NOS: the pump's port notified 2 bytes not understood (raw 0102)",
+            PumpProbeRules.nosNotifiedLine(null, false, null, "0102", 2),
+        )
+    }
+
+    @Test
+    fun walkAndLinkLinesCarryBuild25() = german {
+        val walk = PumpProbeRules.walkLine(
+            "device-1", "encrypted", 21_300, listOf(-71), 0, null, null, null, phy = "the pump took the long-range mode at 2.4 s",
+        )
+        assertTrue(walk, walk.endsWith("; the pump took the long-range mode at 2.4 s"))
+        val link = PumpProbeRules.linkLine(
+            "device-1", 60_000, 8, null, null, PumpProbeSwitches(),
+            early = "early NOS: not subscribed", phy = "PHY then: tx LE 1M, rx LE 1M (Android's report)",
+        )
+        assertTrue(link, link.contains("; early NOS: not subscribed; PHY then: tx LE 1M, rx LE 1M (Android's report); probe switches:"))
+        val bonded = PumpProbeRules.linkLine("device-1", 60_000, 22, null, null, PumpProbeSwitches(), bond = "bonded")
+        assertTrue(bonded, bonded.contains("(status 22, this phone ended the link); bond bonded; signal-loss timeout then: "))
+        val unnamed = PumpProbeRules.linkLine("device-1", 60_000, 133, null, null, PumpProbeSwitches())
+        assertTrue(unnamed, unnamed.contains("(status 133); signal-loss timeout then: "))
+    }
+
+    @Test
+    fun pendingEarlyRequests() {
+        val e = EarlyNos("device-1", 0)
+        assertEquals(0, PumpProbeRules.pendingEarlyOps(e))
+        e.subscribeAtMs = 100
+        assertEquals(1, PumpProbeRules.pendingEarlyOps(e))
+        e.subscribeStatus = 0
+        e.subscribeAnswerAtMs = 400
+        assertEquals(0, PumpProbeRules.pendingEarlyOps(e))
+        e.terminateAtMs = 5_000
+        e.terminateQueued = true
+        assertEquals(1, PumpProbeRules.pendingEarlyOps(e))
+        e.terminateStatus = 0
+        assertEquals(0, PumpProbeRules.pendingEarlyOps(e))
     }
 }
