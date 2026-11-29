@@ -49,7 +49,8 @@ For a Wear OS watch with JugglucoNGmod on both the phone and the watch (checked 
 - Own watch face "JugglucoNGmod" on the whole circle: glucose in range color, trend arrow and change over 5 min,
   reading age in seconds, a 1, 3 or 6 h chart with hour lines and the forecast, time, date, phone and watch battery;
   active insulin from the pump. A new reading is on the face 0–1 s after the phone has it. The chart
-  length is set in the "Graph hours" app entry. The author's face stays, named "JugglucoNGmod classic".
+  length and the dim screen's brightness (70–100 %) are set in the "Watch face" app entry. The author's face stays,
+  named "JugglucoNGmod classic".
 - "Snooze alarm": an app entry without a screen, meant for a watch button; it snoozes the alarm going on, on the
   watch and on the phone.
 - The phone's alarm settings come to the watch (duration, repeat, vibration, snooze, active hours, mode,
@@ -73,7 +74,7 @@ The watch is updated by hand: install the watch APK as a file or via adb; the wa
 | Clone mode, BloodControl service (for AiDEX) | present | do not work: they need secrets of the JugglucoNG author | 1.3.2-2 |
 | Home-screen widget | two widgets: a card with the number, arrow and a 6 h chart (not transparent), and the number with arrow; no change over 5 min, no reading age | a third widget "JugglucoNGmod" in the xDrip look: transparent, number in range color, arrow, change over 5 min, "N min ago", 3 h of 5-minute dots; own settings window with a live preview (checked on a phone, 2026-11-21) | 1.3.3-10 |
 | MiniMed 7xx pump (740G, 770G, 780G) | — | checked on a 740G only (770G, 780G - by what OpenMinimed reports, not checked by us); read directly over Bluetooth, read only, no cloud: pump boluses and carbs in the journal, the real basal on the chart, the pump's active insulin in "IoB", sent to Nightscout; own "Pump" window with a pairing wizard, and warnings | |
-| Own watch face | the author's face | own face "JugglucoNGmod" on the whole circle: glucose, arrow, change, age in seconds, 1/3/6 h chart with hour lines and forecast, both batteries, active insulin from the pump; the author's face is "JugglucoNGmod classic" (checked on a watch, 2026-11-18 – 2026-11-23) | 1.3.3-11 |
+| Own watch face | the author's face | own face "JugglucoNGmod" on the whole circle: glucose, arrow, change, age in seconds, 1/3/6 h chart with hour lines and forecast, both batteries, active insulin from the pump; the dim screen's brightness 70–100 % set on the watch (since 2026-11-29); the author's face is "JugglucoNGmod classic" (checked on a watch, 2026-11-18 – 2026-11-23) | 1.3.3-11 |
 | Alarms on the watch | only on/off of each alarm comes from the phone; buttons 52 dp | the phone's alarm settings come to the watch; vibration only; own alarm screen with large buttons; "Snooze alarm" for a watch button snoozes on the watch and the phone (checked on a watch, 2026-11-21) | 1.3.3-11 |
 | Heart rate and steps | — | from the watch to the phone: the "JugglucoNGmod watch" screen (checked on a watch, 2026-11-20) | 1.3.3-11 |
 | Always-on display (phone) | number and arrow drift to the side when the chart is on; chart with a filled target band, grid and a grey forecast area | in the look of the watch face's dim mode: white number centred, arrow, change, the reading's time and the pump's active insulin under it, 3 h of 5-minute dots, dashed low and high lines, thin dashed forecast, no background; on Samsung's always-on screen the window is put up anew once a minute, as xDrip+ does, so the value refreshes (checked on a phone, 2026-11-26) | 1.3.3-12 |

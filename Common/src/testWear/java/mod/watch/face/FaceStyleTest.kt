@@ -27,10 +27,10 @@ class FaceStyleTest {
     fun ambientKeepsTheWholePictureDimmedAndWithThinnerLines() {
         // part 7l, the owner glances at the dim mode all day: the graph's labels there too, dimmed as the rest
         assertNotNull(normal.hourLabel)
-        assertEquals(FaceStyle.dim(normal.hourLabel!!, FaceStyle.AMBIENT_DIM), ambient.hourLabel)
+        assertEquals(FaceStyle.dim(normal.hourLabel!!, ambient.ambientShare), ambient.hourLabel)
         // part 7l: the forecast as well - dimmed as the rest, thinner
         assertNotNull(normal.forecast)
-        assertEquals(FaceStyle.dim(normal.forecast!!, FaceStyle.AMBIENT_DIM), ambient.forecast)
+        assertEquals(FaceStyle.dim(normal.forecast!!, ambient.ambientShare), ambient.forecast)
         assertTrue(brightness(ambient.forecast!!) < brightness(normal.forecast!!))
         assertTrue(ambient.forecastWidth < normal.forecastWidth && ambient.forecastWidth > 0f)
         assertTrue(ambient.dotRadius < normal.dotRadius)
@@ -55,21 +55,58 @@ class FaceStyleTest {
     }
 
     @Test
-    fun theDimNumberIsRegularAndAsLightAsTheArrow() {
+    fun theDimNumberIsRegularAndTheWholeDimPictureHasOneShare() {
         // part 7c, critic 7, S2: the largest lit area of the always-on screen - regular weight
         assertTrue(normal.valueBold)
         assertFalse(ambient.valueBold)
         val green = 0xFF33CC66.toInt()
-        // part 7j, the owner on the watch: "too dim" - the number as light as the arrow, lighter than the dots
-        assertEquals(FaceStyle.dim(green, FaceStyle.AMBIENT_VALUE_DIM), ambient.valueColor(green))
-        assertEquals(brightness(ambient.arrowColor(green)), brightness(ambient.valueColor(green)))
-        assertTrue(brightness(ambient.traceColor(green)) < brightness(ambient.valueColor(green)))
-        // part 7e: the dim arrow lighter than the dots (a dark red one sank into the black), still dimmed
-        assertTrue(brightness(ambient.traceColor(green)) < brightness(ambient.arrowColor(green)))
+        // 29.11.2026, the owner: one share for the number, the arrow, the dots and the rest (90 % until chosen)
+        assertEquals(FaceStyle.DEFAULT_AMBIENT_PERCENT / 100f, ambient.ambientShare)
+        assertEquals(FaceStyle.dim(green, ambient.ambientShare), ambient.valueColor(green))
+        assertEquals(ambient.valueColor(green), ambient.arrowColor(green))
+        assertEquals(ambient.valueColor(green), ambient.traceColor(green))
+        assertEquals(FaceStyle.dim(normal.time, ambient.ambientShare), ambient.time)
         assertTrue(brightness(ambient.arrowColor(green)) < brightness(green))
-        assertEquals(FaceStyle.dim(green, FaceStyle.AMBIENT_ARROW_DIM), ambient.arrowColor(green))
         assertEquals(green, normal.arrowColor(green))
+        assertEquals(green, normal.traceColor(green))
         assertEquals(normal.neutral, normal.arrowColor(null))
+        assertEquals(1f, normal.ambientShare)
+    }
+
+    @Test
+    fun eachBrightnessChoiceDimsEveryColourByItsShare() {
+        assertEquals(listOf(70, 80, 90, 100), FaceStyle.AMBIENT_PERCENTS)
+        assertEquals(90, FaceStyle.DEFAULT_AMBIENT_PERCENT)
+        val green = 0xFF33CC66.toInt()
+        val styles = FaceStyle.AMBIENT_PERCENTS.map { FaceStyle.of(ambient = true, ambientPercent = it) }
+        styles.zip(FaceStyle.AMBIENT_PERCENTS).forEach { (style, percent) ->
+            val share = percent / 100f
+            assertTrue(style.ambient)
+            assertFalse(style.valueBold)
+            assertEquals(share, style.ambientShare)
+            val pairs = listOf(
+                normal.time to style.time, normal.secondary to style.secondary, normal.age to style.age,
+                normal.ageAlarm to style.ageAlarm, normal.neutral to style.neutral, normal.rangeLine to style.rangeLine,
+                normal.mark to style.mark, normal.hourLine to style.hourLine, normal.hourLabel!! to style.hourLabel!!,
+                normal.forecast!! to style.forecast!!, normal.battery to style.battery,
+                normal.batteryLow to style.batteryLow, normal.batteryWarn to style.batteryWarn,
+                normal.iobFresh to style.iobFresh, normal.iobStale to style.iobStale, normal.agePale to style.agePale,
+                green to style.valueColor(green), green to style.arrowColor(green), green to style.traceColor(green),
+            )
+            pairs.forEach { (n, s) -> assertEquals("$percent %", FaceStyle.dim(n, share), s) }
+            // thinner lines whatever the share
+            assertTrue(style.dotRadius < normal.dotRadius && style.rangeLineWidth < normal.rangeLineWidth)
+        }
+        // brighter with every step; 100 % - the normal colours
+        styles.zipWithNext().forEach { (a, b) -> assertTrue(brightness(a.time) < brightness(b.time)) }
+        val full = FaceStyle.of(ambient = true, ambientPercent = 100)
+        assertEquals(normal.time, full.time)
+        assertEquals(green, full.valueColor(green))
+        // a share nobody offers is the default; the normal mode has no share
+        for (odd in listOf(0, 55, 75, 101, -1)) assertEquals(ambient, FaceStyle.of(ambient = true, ambientPercent = odd))
+        assertEquals(normal, FaceStyle.of(ambient = false, ambientPercent = 70))
+        assertEquals(90, FaceStyle.sanitizeAmbientPercent(75))
+        assertEquals(80, FaceStyle.sanitizeAmbientPercent(80))
     }
 
     @Test

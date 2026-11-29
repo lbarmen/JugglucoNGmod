@@ -51,6 +51,11 @@ For the user:
   the author's remote snapshot slot (`ApiIobSnapshot`, the same number as on the watch face): "IOB 0" when there is
   none, nothing without a pump connection, the pump's reading time in brackets past 10 minutes, nothing past 30. On
   the owner's phone since 2026-11-26 (computer build 12); the tag comes with the next candidate from `main`.
+- 2026-11-29 — watch face: the dim (always-on) screen's brightness is a setting on the watch, one share for the whole
+  dim picture - 70, 80, 90 or 100 % of the normal colours, 90 % by default (it was 95 % for the number and the arrow,
+  85 % for the rest); at 100 % the lines stay thinner and the number regular. The app entry "Graph hours" is now
+  "Watch face" and holds both settings; a choice no longer closes it (swipe or back does). The face uses a new
+  choice from its next dim frame. No hooks: our files only.
 
 Build and checks:
 - 2026-11-27 — `mod/check-apk.py`: the phone manifest has none of the removed cloud's components
