@@ -48,6 +48,11 @@ data class ModWidgetInput(
      * unsmoothed - the same rule as upstream's notification delta (`Notify.java`, "Signed change").
      */
     val deltaPoints: List<ModWidgetPoint> = points,
+    /**
+     * The pump's active insulin as the always-on display writes it ("IOB 2,4", "IOB 0", "IOB 2,4 (16:40)";
+     * `mod/iob/ModPumpIobLine`); null - none (no pump, past its 30 minutes, upstream's API follower on).
+     */
+    val iobText: String? = null,
 ) {
     val isMmol: Boolean get() = range.isMmol
 
@@ -109,6 +114,11 @@ data class ModWidgetFrame(
     val description: String,
     /** "Example" across the picture when the readings are made up. */
     val exampleLabel: String?,
+    /**
+     * The pump's active insulin, one more small line under the age: only with a fresh number, as on the always-on
+     * display (a stale widget is not redrawn every minute, so its pump time would freeze).
+     */
+    val iobText: String? = null,
 ) {
     companion object {
         const val WHITE = 0xFFFFFFFF.toInt()
@@ -132,16 +142,18 @@ data class ModWidgetFrame(
                     val minutes = ModWidgetMath.ageMinutes(input.readingTime, now)
                     val ageText = if (minutes == 0) texts.justNow() else texts.minutesAgo(minutes)
                     val trend = ModWidgetMath.trend(input.rate)
+                    val iob = input.iobText?.takeIf { it.isNotBlank() }
                     val description = listOfNotNull(
                         "${input.valueText} ${texts.unit(input.isMmol)}",
                         trend?.let { texts.trend(it) },
                         ageText,
+                        iob,
                     ).joinToString(", ")
                     ModWidgetFrame(
                         freshness, input.valueText, color, false,
                         if (input.rate.isFinite()) input.rate else Float.NaN,
                         delta, if (settings.showAge) ageText else null, null,
-                        chart, now, input.range, settings, description, example,
+                        chart, now, input.range, settings, description, example, iob,
                     )
                 }
                 ModWidgetFreshness.STALE -> {

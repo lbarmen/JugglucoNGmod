@@ -6,12 +6,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.ImageView
 import java.lang.ref.WeakReference
-import java.text.DecimalFormatSymbols
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.DisplayDeltaSource
 import tk.glucodata.GlucoseDelta
@@ -26,9 +22,7 @@ import tk.glucodata.NotificationPredictionSeries
 import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.UiRefreshBus
-import tk.glucodata.drivers.api.ApiGlucoseSourceRegistry
-import tk.glucodata.drivers.api.ApiIobSnapshot
-import tk.glucodata.mod.watch.ModWatchMessages
+import tk.glucodata.mod.iob.ModPumpIobLine
 
 /**
  * JugglucoNGmod, phone always-on display (part 1, the owner's variant B, 26.11): our whole block in upstream's overlay.
@@ -103,12 +97,7 @@ object ModAodBlock {
             val zone = ZoneId.systemDefault()
             val deltaInterval = prefs.getInt(DisplayDeltaSource.INTERVAL, GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
             val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, if (hour24) "Hm" else "hm")
-            val iob = if (fresh) {
-                pumpIob(context, nowMs)?.let {
-                    val label = context.getString(R.string.mod_aod_iob)
-                    iobPart(it.iobUnits, it.timestampMillis, nowMs, zone, pattern, locale, label)
-                }
-            } else null
+            val iob = if (fresh) ModPumpIobLine.current(context, nowMs) else null
             val key = DrawKey(
                 light, dm.widthPixels, dm.density, dm.scaledDensity, textScale, chartScale, showChart, showArrow, isMmol,
                 range, deltaInterval, viewMode, hasCalibration, sensorId, valueText, if (fresh) rate else Float.NaN, stale,
@@ -214,14 +203,8 @@ object ModAodBlock {
      * The clock time of the shown reading in the phone's own format ([pattern] from Android, "HH:mm" or "h:mm a");
      * a pattern letter java.time does not know falls back to the plain 24- or 12-hour form.
      */
-    internal fun readingTime(timeMs: Long, zone: ZoneId, pattern: String, locale: Locale): String {
-        val at = Instant.ofEpochMilli(timeMs).atZone(zone)
-        return try {
-            DateTimeFormatter.ofPattern(pattern, locale).format(at)
-        } catch (_: RuntimeException) {
-            DateTimeFormatter.ofPattern(if (pattern.contains('H') || pattern.contains('k')) "HH:mm" else "h:mm a", locale).format(at)
-        }
-    }
+    internal fun readingTime(timeMs: Long, zone: ZoneId, pattern: String, locale: Locale): String =
+        ModPumpIobLine.clock(timeMs, zone, pattern, locale)
 
     /** Upstream's number without the secondary values they append after " · " (our block shows the primary only). */
     internal fun numberText(valueText: String): String? =
@@ -230,56 +213,6 @@ object ModAodBlock {
     /** "+0,2 · 17:01 · IOB 2,4": the change, the reading's time and the pump's active insulin; any may be missing. */
     internal fun subLine(delta: String, time: String, iob: String? = null): String? =
         listOf(delta, time, iob.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotEmpty() }
-
-    /** Pump data older than this shows its own reading time: "IOB 2,4 (16:40)". */
-    internal const val IOB_OLD_MS = 10L * 60_000L
-
-    /** A pump time further ahead of the phone's clock is not believed (as our CareLink code, `CareLinkPumpNow`). */
-    internal const val IOB_FUTURE_MS = 5L * 60_000L
-
-    /**
-     * The pump's active insulin for the small line: "IOB 2,4" ([label] is "IOB" or the phone's language), "IOB 0" for
-     * zero tenths, "IOB 2,4 (16:40)" when the pump's reading [atMs] is more than [IOB_OLD_MS] before [nowMs] (time as
-     * [readingTime]); null - no number, a broken one, one past the slot's own 30 minutes
-     * ([ApiIobSnapshot.FRESHNESS_WINDOW_MS]) or more than [IOB_FUTURE_MS] ahead of the clock (a time ahead by less
-     * counts as new). The tenths are the watch face's (`PumpIobPhone.pumpOnly`, `FaceText.iob`): rounded half up, the
-     * same upper limit, the locale's decimal separator.
-     */
-    internal fun iobPart(
-        units: Float?,
-        atMs: Long?,
-        nowMs: Long,
-        zone: ZoneId,
-        pattern: String,
-        locale: Locale,
-        label: String,
-    ): String? {
-        if (units == null || !units.isFinite() || units < 0f || atMs == null || atMs <= 0L) return null
-        val age = nowMs - atMs
-        if (age > ApiIobSnapshot.FRESHNESS_WINDOW_MS || -age > IOB_FUTURE_MS) return null
-        val tenths = (units * 10f).roundToInt().coerceAtMost(ModWatchMessages.IOB_MAX_TENTHS)
-        val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
-        val number = if (tenths == 0) "0" else "${tenths / 10}$separator${tenths % 10}"
-        val old = if (age > IOB_OLD_MS) " (${readingTime(atMs, zone, pattern, locale)})" else ""
-        return "$label $number$old"
-    }
-
-    /**
-     * The pump's number in upstream's remote snapshot ([ApiIobSnapshot], filled by our CareLink code and later the
-     * pump's Bluetooth; its time is the pump's, fresh for 30 min) - read as the watch face reads it
-     * (`mod/watch/PumpIobPhone.slot`, phone-only code this file cannot call): nothing while upstream's HTTP API
-     * follower is on, since the slot then holds another phone's journal numbers. Never throws.
-     */
-    private fun pumpIob(context: Context, nowMs: Long): ApiIobSnapshot.RemoteIob? = try {
-        val followerOn = try {
-            ApiGlucoseSourceRegistry.loadConfig(context).enabled
-        } catch (_: Throwable) {
-            true // unknown: the number may not be the pump's
-        }
-        if (followerOn) null else ApiIobSnapshot.fresh(nowMs)
-    } catch (_: Throwable) {
-        null
-    }
 
     internal data class Range(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
 

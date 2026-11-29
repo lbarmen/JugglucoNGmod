@@ -84,11 +84,14 @@ class ModWidgetRenderTest {
         val v = l.value
         val a = l.arrow
         if (v != null && a != null) assertTrue("$what: arrow over the number", a.left >= v.right - 0.5f)
-        val col = listOfNotNull(l.delta, l.status)
+        val col = listOfNotNull(l.delta, l.status, l.iob)
         val rightOfNumber = a?.right ?: v?.right
         if (rightOfNumber != null) col.forEach { assertTrue("$what: text over the number or arrow", it.left >= rightOfNumber - 0.5f) }
         if (l.delta != null && l.status != null) assertTrue("$what: delta over status", l.status.top >= l.delta.bottom - 0.5f)
+        col.zipWithNext().forEach { (upper, lower) -> assertTrue("$what: small lines overlap", lower.top >= upper.bottom - 0.5f) }
     }
+
+    private fun withIob(input: ModWidgetInput, text: String = "IOB 2.4") = input.copy(iobText = text)
 
     @Test
     fun oneRowOfIconsAndEverySizeKeepEverythingInside() {
@@ -100,7 +103,8 @@ class ModWidgetRenderTest {
         val stale = frame(inRange, ModWidgetSettings(), readingTime + timeout + 1)
         for ((w, h) in sizes) for (s in settings) {
             for ((name, f) in listOf("fresh" to frame(high, s), "stale" to stale.copy(settings = s),
-                    "none" to frame(ModWidgetInput.EMPTY_MMOL, s))) {
+                    "none" to frame(ModWidgetInput.EMPTY_MMOL, s),
+                    "fresh with IOB" to frame(withIob(high, "IOB 12.5 (16:40)"), s))) {
                 val l = ModWidgetRenderer.layout(f, px(w), px(h), density)
                 assertInside(l, "$name ${w}x$h $s")
                 if (name != "none") assertNotNull("$name ${w}x$h: number shown", l.value)
@@ -136,6 +140,33 @@ class ModWidgetRenderTest {
         assertEquals("2 min ago", l.statusText)
         // the number is readable: at least 20 dp at one row
         assertTrue(l.valueSizePx >= 20f * density)
+    }
+
+    @Test
+    fun thePumpsActiveInsulinIsTheThirdSmallLineWholeOrNotAtAll() {
+        // one row (4 x 1): number, arrow, delta, age and the pump's line under the age, readable
+        val l = ModWidgetRenderer.layout(frame(withIob(inRange), ModWidgetSettings()), px(340f), px(56f), density)
+        assertEquals("IOB 2.4", l.iobText)
+        val iob = l.iob!!
+        assertTrue(iob.top >= l.status!!.bottom - 0.5f)
+        assertTrue(iob.bottom <= px(56f) + 0.5f)
+        assertTrue(l.smallSizePx >= 9f * density)
+        // the old pump number keeps its time, never cut
+        val old = ModWidgetRenderer.layout(frame(withIob(inRange, "IOB 2.4 (16:40)"), ModWidgetSettings()), px(340f), px(56f), density)
+        assertEquals("IOB 2.4 (16:40)", old.iobText)
+        // too narrow for the whole line: left out, and the delta and age get the room back
+        val narrowWith = ModWidgetRenderer.layout(frame(withIob(inRange, "IOB 12.5 (16:40)"), ModWidgetSettings()), px(110f), px(40f), density)
+        val narrowWithout = ModWidgetRenderer.layout(frame(inRange, ModWidgetSettings()), px(110f), px(40f), density)
+        assertNull(narrowWith.iob)
+        assertNull(narrowWith.iobText)
+        assertEquals(narrowWithout.smallSizePx, narrowWith.smallSizePx, 0.01f)
+        assertEquals(narrowWithout.statusText, narrowWith.statusText)
+        // drawn: the line's pixels are there
+        val bmp = ModWidgetRenderer.render(frame(withIob(inRange), ModWidgetSettings()), px(340f), px(56f), density)
+        var lit = 0
+        for (x in iob.left.toInt() until iob.right.toInt().coerceAtMost(bmp.width)) for (y in iob.top.toInt() until iob.bottom.toInt().coerceAtMost(bmp.height))
+            if (Color.alpha(bmp.getPixel(x, y)) > 200 && Color.red(bmp.getPixel(x, y)) > 200) lit++
+        assertTrue("IOB line not drawn", lit > 20)
     }
 
     @Test
@@ -195,6 +226,13 @@ class ModWidgetRenderTest {
             Variant("12 narrowest 110x40", 110f, 40f, frame(inRange, base)),
             Variant("13 4x1 no data", 340f, 56f, frame(ModWidgetInput.EMPTY_MMOL, base)),
             Variant("14 settings preview example", 340f, 104f, frame(ModWidgetInput.example(now, mmol), base)),
+            Variant("15 4x1 transparent overlay in-range IOB", 340f, 56f, frame(withIob(inRange, "АИ 2,4"), base)),
+            Variant("16 4x1 transparent overlay IOB older than 10 min", 340f, 56f, frame(withIob(inRange, "АИ 2,4 (16:40)"), base)),
+            Variant("17 4x1 transparent overlay IOB 0", 340f, 56f, frame(withIob(low, "АИ 0"), base)),
+            Variant("18 4x2 50pct top IOB", 340f, 130f, frame(withIob(inRange, "АИ 2,4"), base.copy(backgroundTransparency = 50, layout = ModWidgetLayout.TOP))),
+            Variant("19 4x1 stale - no IOB", 340f, 56f, frame(withIob(inRange, "АИ 2,4"), base, readingTime + timeout + 60_000L)),
+            Variant("20 narrowest 110x40 IOB", 110f, 40f, frame(withIob(inRange, "АИ 2,4"), base)),
+            Variant("21 narrowest 110x40 old IOB does not fit", 110f, 40f, frame(withIob(inRange, "АИ 12,5 (16:40)"), base)),
         )
         val dir = System.getenv("MOD_WIDGET_PREVIEW_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) }
         dir?.mkdirs()
