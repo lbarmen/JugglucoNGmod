@@ -33,7 +33,8 @@ import tk.glucodata.mod.watch.SignalBudget
 /**
  * JugglucoNGmod, watch block (parts 3b, 3c): draws our face once a minute (upstream's face: the same 60 s frame),
  * again when the watch leaves the dim mode (the wrist raised), when a new reading arrives (upstream's public
- * `UiRefreshBus.revision`, no hook) and when the graph hours change in our editor ([FaceSettings]).
+ * `UiRefreshBus.revision`, no hook) and when the graph hours change in our editor ([FaceSettings]). The dim mode's
+ * brightness chosen there (29.11.2026) is read by each dim frame itself, so it shows from the next one.
  *
  * The data ([FaceSource.snapshot]: history, the current value, settings) is heavy, so it is read on a background
  * thread and kept; [render] on the main thread only builds the [FaceModel] for this minute from the kept snapshot
@@ -281,6 +282,9 @@ internal class ModFaceRenderer(
                 },
                 offsetX = shift?.first ?: 0f,
                 offsetY = shift?.second ?: 0f,
+                // 29.11: read by the dim frame itself (once a minute, from the preferences kept in memory; before
+                // unlock - the default): a choice in the editor shows from the next dim frame, whatever came before
+                ambientPercent = if (ambient) FaceSettings.ambientPercent(context) else FaceStyle.DEFAULT_AMBIENT_PERCENT,
             )
         } catch (_: Throwable) {
             guarded { canvas.drawColor(FaceStyle.BLACK) }

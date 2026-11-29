@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- JugglucoNGmod, watch block (part 3c2): launcher icon of "Graph hours", the editor of our watch face - a small
+<!-- JugglucoNGmod, watch block (part 3c2): launcher icon of "Watch face" ("Graph hours" until 2026-11-29), the editor of our watch face - a small
      glucose curve with two target lines and a clock hand mark on a teal disc. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"

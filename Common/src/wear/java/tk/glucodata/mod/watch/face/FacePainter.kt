@@ -49,7 +49,7 @@ internal class FacePainter {
      * Paints the face on [canvas] ([widthPx] x [heightPx]) and returns the layout used (the tap area). With
      * [showData] false (no snapshot yet) only the time and the date are drawn; [trial] adds the "TEST" mark.
      * [offsetX] / [offsetY] move the whole picture (the dim mode's burn-in steps, [FaceLayout.burnInOffset]); the
-     * returned layout is the unmoved one.
+     * returned layout is the unmoved one. [ambientPercent] - the dim mode's brightness ([FaceSettings.ambientPercent]).
      */
     fun draw(
         canvas: Canvas,
@@ -63,8 +63,9 @@ internal class FacePainter {
         traceColor: (Float) -> Int,
         offsetX: Float = 0f,
         offsetY: Float = 0f,
+        ambientPercent: Int = FaceStyle.DEFAULT_AMBIENT_PERCENT,
     ): FaceLayout.Layout {
-        val style = FaceStyle.of(ambient)
+        val style = FaceStyle.of(ambient, ambientPercent)
         val layout = FaceLayout.compute(widthPx, heightPx)
         val d = layout.radius * 2f
         dashesFor(d)
