@@ -12,9 +12,9 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 For the user:
 - 2026-11-29 — the phone's always-on display is brighter (the owner: our part of it was too dim): the number and the
   arrow pure white and bold, the small line in a heavier font, the greys, dots and lines lighter and a little
-  thicker; the author's light sensor now dims the overlay to 70 % in the dark (1 lx and below), not to 30 %, and
-  less at every light level between; from 200 lx it stays at 100 % as before (one line in his file, hook
-  `aod-bright`; his "Opacity" slider still dims it on top). The widget "JugglucoNGmod" shows the pump's active
+  thicker; the author's light sensor no longer dims the overlay (it went down to 30 % in the dark): Samsung's
+  always-on screen already sets its own brightness by the light (one line in his file, hook `aod-bright`; his
+  "Opacity" slider still dims it). The widget "JugglucoNGmod" shows the pump's active
   insulin as one more small line under the reading's age, by the always-on display's rule: "IOB 2.4", "IOB 0" at
   zero, the pump's reading time once older than 10 min, nothing past 30 min, without a pump or without a fresh
   glucose value; a line that does not fit the widget's width is left out, never cut; in the "number on top" layout

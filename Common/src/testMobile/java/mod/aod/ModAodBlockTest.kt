@@ -188,7 +188,8 @@ class ModAodBlockTest {
         assertTrue(level(p.hourLabel) > 131 && level(p.forecast) > 106)
         assertTrue(level(p.hourLine) < level(p.rangeLine) && level(p.rangeLine) < level(p.hourLabel))
         assertTrue(level(p.hourLabel) < level(p.secondary))
-        // upstream's light sensor goes no lower than 70 % in the dark (theirs went down to 30 %)
-        assertTrue(ModAodStyle.MIN_LUX_ALPHA >= 0.7f && ModAodStyle.MIN_LUX_ALPHA <= 1f)
+        // upstream's light sensor no longer dims the overlay (theirs went down to 30 % in the dark): Samsung's
+        // always-on screen sets its own brightness by the light
+        assertEquals(1f, ModAodStyle.MIN_LUX_ALPHA, 0f)
     }
 }

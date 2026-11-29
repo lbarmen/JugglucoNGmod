@@ -160,8 +160,7 @@ class ModAodPreviewTest {
         canvas.drawRoundRect(RectF(24f * density, h * 0.20f - 90f * density, w - 24f * density, h * 0.20f + 66f * density), 16f * density, 16f * density, frame)
     }
 
-    /** [overlay] on the screen; [alpha] - the overlay's view alpha (upstream's light sensor: our floor in the dark). */
-    private fun screen(overlay: Bitmap, lightWallpaper: Boolean, alpha: Float = 1f): Bitmap {
+    private fun screen(overlay: Bitmap, lightWallpaper: Boolean): Bitmap {
         val bmp = Bitmap.createBitmap(dm.widthPixels, dm.heightPixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         if (lightWallpaper) {
@@ -172,7 +171,7 @@ class ModAodPreviewTest {
             canvas.drawColor(Color.BLACK)
         }
         drawSamsungClock(canvas, dm.widthPixels, dm.heightPixels, dm.density, if (lightWallpaper) 0xFF505050.toInt() else 0xFF707070.toInt())
-        canvas.drawBitmap(overlay, 0f, overlayTop(overlay).toFloat(), Paint().apply { this.alpha = (alpha * 255f).toInt().coerceIn(0, 255) })
+        canvas.drawBitmap(overlay, 0f, overlayTop(overlay).toFloat(), null)
         return bmp
     }
 
@@ -278,10 +277,6 @@ class ModAodPreviewTest {
         // the main case on the whole screen, as the owner will see it
         val (mainCase, mainBlock) = blocks.first()
         File(dir, "aod-B.png").outputStream().use { screen(mainBlock, mainCase.palette == ModAodStyle.ON_LIGHT).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        // the same in the dark: upstream's light sensor dims the overlay down to our floor
-        File(dir, "aod-B-dark.png").outputStream().use {
-            screen(mainBlock, false, ModAodStyle.MIN_LUX_ALPHA).compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
         // every case on its screen, half size, two columns, a title over each
         val scale = 0.5f
         val gap = (20 * dm.density).toInt()

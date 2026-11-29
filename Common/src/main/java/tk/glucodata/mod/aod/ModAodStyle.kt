@@ -6,7 +6,7 @@ package tk.glucodata.mod.aod
  * their values, thin hour lines, the forecast dashed. The owner on the pictures (26.11): the number and the arrow are
  * never coloured, the dots are white in the target range and in upstream's range colour only outside it. The owner
  * on the phone (29.11): too dim - so the number and the arrow are pure white, the greys lighter, the dots and lines a
- * little thicker, and upstream's light sensor dims the whole overlay to [MIN_LUX_ALPHA] at most; still no background,
+ * little thicker, and upstream's light sensor no longer dims the overlay ([MIN_LUX_ALPHA]); still no background,
  * band or grid (burn-in and battery, 26.11).
  *
  * [ON_BLACK] is for the always-on screen; [ON_LIGHT] for upstream's lock-screen mode over a light wallpaper, where
@@ -35,9 +35,11 @@ object ModAodStyle {
 
     /**
      * The lowest overlay alpha upstream's light sensor may set in the dark (theirs is 0.3 at 1 lx and below, 1.0 from
-     * 200 lx; hook `aod-bright` in `AODOverlayService.onSensorChanged`). Their "Opacity" slider still multiplies it.
+     * 200 lx; hook `aod-bright` in `AODOverlayService.onSensorChanged`). 1 - no dimming by light at all: Samsung's
+     * always-on screen already sets its own brightness by the light, on top of ours (the owner, 29.11). Their
+     * "Opacity" slider still multiplies it.
      */
-    const val MIN_LUX_ALPHA = 0.7f
+    const val MIN_LUX_ALPHA = 1f
 
     private const val WHITE = 0xFFFFFFFF.toInt()
 
