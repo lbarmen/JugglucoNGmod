@@ -9,7 +9,56 @@ Each version has two lists: "For the user" - what is visible in the app, "Build 
 A new line goes into the "After …" section, in the same pull request (PR) as the change itself.
 
 ## After mod-1.3.3-11 (in `main`, no tag yet)
+For the user:
+- 2026-11-27 — pump data over Bluetooth in place of the CareLink cloud. For the MiniMed 7xx pumps (740G, 770G, 780G;
+  checked on a 740G, the 770G and 780G only by what other projects report): the phone reads the pump directly over
+  Bluetooth, read only, without MiniMed Mobile, a cloud or a sign-in. The journal, the chart basal, the "IoB" chip,
+  the watch face and Nightscout get the pump data. Not checked over Bluetooth yet: the marks of a bolus in progress,
+  stopped early, square or dual wave; SmartGuard auto mode and filling the reservoir - their records may not reach
+  the journal, or may come in as boluses. One "Pump" window (the settings row next to Nightscout,
+  the app icon shortcut, a tap on the pump notifications): a pairing wizard (warnings, the steps on the pump, the
+  pump's key database downloaded by itself or loaded from a file), the link state, the pump's reservoir in units,
+  battery, active insulin and basal, "Permanent operation", the warning delay 20, 30 or 60 min, folded diagnostics.
+  The CareLink cloud is removed: its sign-in, poll, window and "Sign in again" notification are gone, and for those
+  who used it the cloud data stops coming after the update. What it left on the phone (the session, its key, the
+  schedule, the cloud's alarm and work, the sign-in cookies) is removed by itself once, at the first start after the
+  update; the pump journal, the pump state and the pump settings stay. The pump's hooks in the author's files: still two
+  (`carelink-settings`, `carelink-tempbasal`), 4 changed lines as `mod/check-hooks.py` counts them (3 lines of ours,
+  1 of theirs replaced).
+  The pump is not called while another app's Bluetooth server sits in front of ours (Android 14 and newer) (it would
+  hang there and Android would erase the pairing); the pump window and a notification say so, Bluetooth off and on or the other app leaving
+  brings it back; OMRON connect is named when installed.
+  Since 2026-11-28 (build 19) the warning is honest and urgent: not calling the pump does not keep it away (it may
+  still connect through the phone's own system advertisements, and the phone then erases the pairing 30 s later), so
+  a pop-up notification on its own "Pump: urgent" channel asks at once to turn Bluetooth off and on; the window says
+  the same; the app checks every minute whether the other server is gone (was every 5 minutes).
+- 2026-11-26 — the phone's always-on display ("Lock screen (AOD)", the author's accessibility overlay) in the look of
+  the watch face's dim mode (`Common/src/main/java/tk/glucodata/mod/aod/`): the number centred (with the chart on, the
+  author moves it towards the chart's last point, so it sat off to the right), the arrow to its right, the change and
+  the reading's clock time small under it; below, 3 h of 5-minute dots (white in range, the author's zone colour
+  outside it), dashed low and high lines with their values, thin hour lines with labels, the author's forecast as a
+  thin dashed line. No background: no target band, no grid, no grey forecast fill. The number and the arrow are always
+  white (the owner's choice). The author's service keeps when to show, the burn-in steps, the light sensor, the
+  refresh and the position; of the author's AOD settings chart on/off and size, text size, arrow on/off, the delta
+  interval, position and opacity still act, font, weight and "show delta" do not. One hook in the author's files, 2
+  lines (`aod-block`, see HOOKS.md); if our block fails, the author's own drawing is shown. Samsung's always-on
+  display (One UI 6.1, measured 2026-11-26) keeps the screen suspended and shows a redrawn window only when the
+  system wakes it for about 2 s, every one to a few minutes - the author's look froze the same way; a window added
+  anew it shows (xDrip+'s always-on display replaces its window every minute and kept changing on the owner's phone,
+  2026-11-27). So while a Samsung phone's screen dozes the block takes the author's overlay window down and adds it
+  again about once a minute (`mod/aod/ModAodWindow`), shows the time of the reading rather than its age, and skips a refresh that
+  would draw the same picture. The pump's active insulin follows on the same line ("+0,9 · 17:01 · IOB 2,4"), from
+  the author's remote snapshot slot (`ApiIobSnapshot`, the same number as on the watch face): "IOB 0" when there is
+  none, nothing without a pump connection, the pump's reading time in brackets past 10 minutes, nothing past 30. On
+  the owner's phone since 2026-11-26 (computer build 12); the tag comes with the next candidate from `main`.
+
 Build and checks:
+- 2026-11-27 — `mod/check-apk.py`: the phone manifest has none of the removed cloud's components
+  (`CareLinkLoginActivity`, `CareLinkAlarmReceiver`, `CareLinkBootReceiver`) and the phone dex none of its strings
+  (the cloud's discovery address, the old CareLink trial markers), in a test build and a candidate alike; upstream's
+  boot receiver `NumAlarm` with `BOOT_COMPLETED` is there (after a reboot only it starts the process, and the pump
+  starter arms the pump watchdog). `--self-test` runs these checks on made-up input. The CareLink trial is gone from
+  the test build: only the made-up Bluetooth pump is left in `Common/src/modTrial/`.
 - 2026-11-26 — a candidate reaches everyone only after the owner's "all ok" on the phone, as the very files checked
   there: `mod/publish-candidate.py mod-X.Y.Z-N --publish --checked "<what was checked>"` takes them from the owner's
   copy (`mod/apk-keep.py fetch`), checks them against the sha256 the candidate run printed in its log (GitHub keeps
