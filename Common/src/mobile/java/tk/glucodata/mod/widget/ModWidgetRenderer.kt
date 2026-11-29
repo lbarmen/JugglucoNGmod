@@ -37,8 +37,11 @@ object ModWidgetRenderer {
         val statusText: String?,
         val noValueText: String?,
         val noValueSizePx: Float,
+        /** The pump's active insulin under the age; null - none or it does not fit (never cut). */
+        val iob: RectF? = null,
+        val iobText: String? = null,
     ) {
-        fun parts(): List<RectF> = listOfNotNull(value, arrow, delta, status, noValue)
+        fun parts(): List<RectF> = listOfNotNull(value, arrow, delta, status, iob, noValue)
     }
 
     private const val SHADOW = 0xD9000000.toInt()
@@ -95,24 +98,33 @@ object ModWidgetRenderer {
         }
         val valueLine = lineHeight(vp)
 
-        // The small lines (delta, status): two of them stay inside the number's line or the height.
-        var smallSize = (valueSize * 0.38f).coerceIn(9f * d, 15f * d)
-        val sp = smallPaint(smallSize)
-        val textLines = listOfNotNull(frame.deltaText, frame.statusText).size
+        // The small lines (delta, status, the pump's active insulin): all of them stay inside the number's line or the
+        // height.
         val room = max(valueLine, innerH)
-        if (textLines > 0 && lineHeight(sp) * textLines > room) {
-            smallSize *= room / (lineHeight(sp) * textLines)
-            sp.textSize = smallSize
+        // TOP: with the pump's line the three small lines stay within the number's line (smaller if need be), so the
+        // chart under them keeps its height; without it - as before
+        val isTop = settings.layout == ModWidgetLayout.TOP
+        val iobRoom = if (isTop) min(valueLine, room) else room
+        fun smallSizeFor(textLines: Int, r: Float = room): Float {
+            val size = (valueSize * 0.38f).coerceIn(9f * d, 15f * d)
+            val h = lineHeight(smallPaint(size))
+            return if (textLines > 0 && h * textLines > r) size * r / (h * textLines) else size
         }
-        val smallLine = lineHeight(sp)
+        var iobLine = frame.iobText?.takeIf { it.isNotBlank() }
+        var smallSize = if (iobLine != null) smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText, iobLine).size, iobRoom)
+        else smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText).size)
+        var sp = smallPaint(smallSize)
+        var smallLine = lineHeight(sp)
 
         var valueRect: RectF? = null
         var arrowRect: RectF? = null
         var deltaRect: RectF? = null
         var statusRect: RectF? = null
+        var iobRect: RectF? = null
         var noValueRect: RectF? = null
         var deltaText: String? = null
         var statusText: String? = null
+        var iobText: String? = null
         var noValueText: String? = null
         var noValueSize = 0f
         var textBottom = padY
@@ -134,10 +146,20 @@ object ModWidgetRenderer {
             }
             val colX = x + valueSize * 0.22f
             val avail = w - padX - colX
-            val lines = listOfNotNull(frame.deltaText, frame.statusText)
+            // the pump's line whole or not at all: a cut "IOB 2,4 (16:…" or "IOB 1…" would be a wrong dose
+            iobLine?.let { line ->
+                if (sp.measureText(line) > avail) {
+                    iobLine = null
+                    smallSize = smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText).size)
+                    sp = smallPaint(smallSize)
+                    smallLine = lineHeight(sp)
+                }
+            }
+            val lines = listOfNotNull(frame.deltaText, frame.statusText, iobLine)
             if (lines.isNotEmpty() && avail >= 3f * smallSize) {
                 val colH = smallLine * lines.size
                 var y = (centerY - colH / 2).coerceIn(top, max(top, h - padY - colH))
+                if (isTop && iobLine != null) y = min(y, max(top, top + valueLine - colH))
                 if (frame.deltaText != null) {
                     // a narrow widget drops the unit before it cuts the number
                     val short = if (sp.measureText(frame.deltaText) > avail) frame.deltaText.substringBefore(' ') else frame.deltaText
@@ -148,9 +170,14 @@ object ModWidgetRenderer {
                 if (frame.statusText != null) {
                     statusText = ellipsize(frame.statusText, sp, avail)
                     statusRect = RectF(colX, y, colX + sp.measureText(statusText), y + smallLine)
+                    y += smallLine
+                }
+                iobLine?.let { line ->
+                    iobText = line
+                    iobRect = RectF(colX, y, colX + sp.measureText(line), y + smallLine)
                 }
             }
-            textBottom = listOfNotNull(valueRect, arrowRect, deltaRect, statusRect).maxOf { it.bottom }
+            textBottom = listOfNotNull(valueRect, arrowRect, deltaRect, statusRect, iobRect).maxOf { it.bottom }
         } else if (frame.noValueText != null) {
             noValueSize = min(valueSize * 0.6f, max(smallSize * 1.3f, 11f * d))
             val np = smallPaint(noValueSize)
@@ -171,7 +198,7 @@ object ModWidgetRenderer {
 
         return Layout(
             width, height, valueSize, smallSize, valueRect, arrowRect, deltaRect, statusRect, noValueRect, chart,
-            deltaText, statusText, noValueText, noValueSize,
+            deltaText, statusText, noValueText, noValueSize, iobRect, iobText,
         )
     }
 
@@ -234,6 +261,9 @@ object ModWidgetRenderer {
         }
         if (layout.statusText != null && layout.status != null) {
             canvas.drawText(layout.statusText, layout.status.left, layout.status.top - sp.fontMetrics.ascent, sp)
+        }
+        if (layout.iobText != null && layout.iob != null) {
+            canvas.drawText(layout.iobText, layout.iob.left, layout.iob.top - sp.fontMetrics.ascent, sp)
         }
         if (layout.noValueText != null && layout.noValue != null) {
             val np = smallPaint(layout.noValueSizePx).apply {

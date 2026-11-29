@@ -12,6 +12,7 @@ import tk.glucodata.NotificationPredictionSeries
 import tk.glucodata.mod.aod.ModAodBlock
 import tk.glucodata.mod.aod.ModAodPoint
 import tk.glucodata.mod.aod.ModAodStyle
+import tk.glucodata.mod.iob.ModPumpIobLine
 
 /** JugglucoNGmod phone AOD (part 1): the block's small rules without Android. */
 class ModAodBlockTest {
@@ -49,7 +50,7 @@ class ModAodBlockTest {
     private val ru = Locale.forLanguageTag("ru-RU")
 
     private fun iob(units: Float?, ageMs: Long, locale: Locale = ru, label: String = "АИ", at: Long? = reading) =
-        ModAodBlock.iobPart(units, at, reading + ageMs, moscow, "HH:mm", locale, label)
+        ModPumpIobLine.text(units, at, reading + ageMs, moscow, "HH:mm", locale, label)
 
     @Test
     fun thePumpsActiveInsulinZeroOneDecimalAndTheReadingTimeOnceOlderThanTenMinutes() {
@@ -71,7 +72,7 @@ class ModAodBlockTest {
         assertEquals("АИ 2,4 (16:40)", iob(2.4f, 30 * 60_000L))
         assertEquals(
             "IOB 2.4 (4:40 PM)",
-            ModAodBlock.iobPart(2.4f, reading, reading + 20 * 60_000L, moscow, "h:mm a", Locale.US, "IOB"),
+            ModPumpIobLine.text(2.4f, reading, reading + 20 * 60_000L, moscow, "h:mm a", Locale.US, "IOB"),
         )
     }
 
@@ -172,5 +173,23 @@ class ModAodBlockTest {
             assertEquals(c and 0xFF, (c ushr 8) and 0xFF)
             assertEquals(c and 0xFF, (c ushr 16) and 0xFF)
         }
+    }
+
+    @Test
+    fun brighterOnTheAlwaysOnScreenAsTheOwnerAskedOn29November() {
+        val p = ModAodStyle.ON_BLACK
+        // the number, the arrow and the in-range dots pure white; a dot outside the range keeps its full colour
+        assertEquals(0xFFFFFFFF.toInt(), p.value)
+        assertEquals(0xFFFFFFFF.toInt(), p.inRangeDot)
+        assertEquals(1f, p.zoneDim, 0f)
+        // every grey lighter than the dim-mode greys before 29.11 (watch-face greys times 0.85), their order kept
+        fun level(c: Int) = c and 0xFF
+        assertTrue(level(p.secondary) > 153 && level(p.rangeLine) > 104 && level(p.hourLine) > 63)
+        assertTrue(level(p.hourLabel) > 131 && level(p.forecast) > 106)
+        assertTrue(level(p.hourLine) < level(p.rangeLine) && level(p.rangeLine) < level(p.hourLabel))
+        assertTrue(level(p.hourLabel) < level(p.secondary))
+        // upstream's light sensor no longer dims the overlay (theirs went down to 30 % in the dark): Samsung's
+        // always-on screen sets its own brightness by the light
+        assertEquals(1f, ModAodStyle.MIN_LUX_ALPHA, 0f)
     }
 }

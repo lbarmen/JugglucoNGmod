@@ -203,7 +203,7 @@ class ModAodPreviewTest {
         for (case in cases.filter { it.stale == null && it.palette == ModAodStyle.ON_BLACK }) {
             val bmp = block(case)
             // the number's row: from the top to just under the digits
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = numberSize(); typeface = Typeface.DEFAULT }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = numberSize(); typeface = ModAodPainter.NUMBER_FACE }
             val digits = android.graphics.Rect().also { paint.getTextBounds("0", 0, 1, it) }
             val rowBottom = (ModAodPainter.BLOCK_TOP_DP * dm.density + digits.height()).toInt()
             var leftmost = Int.MAX_VALUE
@@ -232,7 +232,7 @@ class ModAodPreviewTest {
         val sub = "+0,9 · 17:01 · АИ 2,4 (16:40)"
         val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = numberSize * ModAodPainter.SUB_SHARE
-            typeface = Typeface.DEFAULT
+            typeface = ModAodPainter.SUB_FACE
         }
         assertTrue("the line must not fit unshrunk for this test", wide.measureText(sub) > dm.widthPixels)
         val readings = listOf(ModAodPoint(now - 5 * min, 6f), ModAodPoint(now - min, 6.9f))
@@ -243,7 +243,7 @@ class ModAodPreviewTest {
         )
         val margin = (ModAodStyle.SIDE_DP * dm.density / 2f).toInt()
         val digits = android.graphics.Rect().also {
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = numberSize; typeface = Typeface.DEFAULT }.getTextBounds("0", 0, 1, it)
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = numberSize; typeface = ModAodPainter.NUMBER_FACE }.getTextBounds("0", 0, 1, it)
         }
         val subTop = (ModAodPainter.BLOCK_TOP_DP * dm.density + digits.height()).toInt()
         var left = Int.MAX_VALUE

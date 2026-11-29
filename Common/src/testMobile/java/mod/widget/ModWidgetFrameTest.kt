@@ -60,6 +60,25 @@ class ModWidgetFrameTest {
     }
 
     @Test
+    fun thePumpsActiveInsulinOnlyWithAFreshNumberAndInTheSpokenText() {
+        val withIob = input(6.2f, t0).copy(iobText = "IOB 2.4")
+        val fresh = ModWidgetFrame.build(withIob, ModWidgetSettings(), t0 + 2 * min, timeout, texts)
+        assertEquals("IOB 2.4", fresh.iobText)
+        assertTrue(fresh.description.endsWith(", IOB 2.4"))
+        // independent of the delta and age switches
+        val bare = ModWidgetFrame.build(withIob, ModWidgetSettings(showDelta = false, showAge = false), t0 + 2 * min, timeout, texts)
+        assertEquals("IOB 2.4", bare.iobText)
+        // a stale or missing number: no pump line (a stale widget is not redrawn each minute)
+        assertNull(ModWidgetFrame.build(withIob, ModWidgetSettings(), t0 + timeout + 1, timeout, texts).iobText)
+        assertNull(ModWidgetFrame.build(withIob.copy(sensorPresent = false), ModWidgetSettings(), t0 + 2 * min, timeout, texts).iobText)
+        // none from the pump: none in the widget
+        val none = ModWidgetFrame.build(input(6.2f, t0), ModWidgetSettings(), t0 + 2 * min, timeout, texts)
+        assertNull(none.iobText)
+        assertFalse(none.description.contains("IOB"))
+        assertNull(ModWidgetFrame.build(withIob.copy(iobText = " "), ModWidgetSettings(), t0 + 2 * min, timeout, texts).iobText)
+    }
+
+    @Test
     fun lowInRangeAndHighHaveDifferentColorsAndColorOffIsWhite() {
         val now = t0 + 10_000L
         val low = ModWidgetFrame.build(input(3.2f, t0), ModWidgetSettings(), now, timeout, texts).valueColor

@@ -297,7 +297,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
             // log10(1) = 0, log10(100) = 2, log10(1000) = 3
             val minLux = 1f
             val maxLux = 200f
-            val minAlpha = 0.3f
+            val minAlpha = tk.glucodata.mod.aod.ModAodStyle.MIN_LUX_ALPHA // MOD-HOOK:aod-bright
             val maxAlpha = 1.0f
             
             val clampedLux = lux.coerceIn(minLux, maxLux)
