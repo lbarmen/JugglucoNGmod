@@ -14,10 +14,10 @@ import tk.glucodata.Log
  * JugglucoNGmod, phone always-on display: puts upstream's overlay window up again, at most once in [MIN_INTERVAL_MS],
  * while a Samsung phone's screen dozes.
  *
- * Samsung's always-on display (One UI 6.1, Galaxy S24 Ultra, probe 26.11) keeps the screen in DOZE_SUSPEND and shows a
+ * Samsung's always-on display (probe 26.11) keeps the screen in DOZE_SUSPEND and shows a
  * redrawn window only when the system wakes the screen for a moment - every one to a few minutes. A window added anew
  * is shown: xDrip+'s `AlwaysOnDisplayService` replaces its overlay window on every minute tick, and its value kept
- * changing on the owner's phone (27.11) while ours stood still. So after a changed block we remove upstream's window
+ * changing on a test phone (27.11) while ours stood still. So after a changed block we remove upstream's window
  * and add the same view with the same parameters again. Only on Samsung (elsewhere the always-on screen may show a
  * redraw anyway, and a re-add would only blink), only while the phone is not interactive and the display dozes (when
  * the screen is being turned on, the display is still DOZE for a moment and a re-add would leave it without the block).

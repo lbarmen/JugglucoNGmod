@@ -239,7 +239,7 @@ internal object PumpEvents {
         0xF00C, // sensor glucose
         0xF00F, // annunciation cleared
         0xF010, // annunciation
-        // Seen on a 740G next to the temporary basal (build 15). Not confirmed: from memory these are IDS "TBR
+        // Seen on the pump next to the temporary basal (build 15). Not confirmed: from memory these are IDS "TBR
         // Adjustment Started / Ended"; OpenMinimed's idd-service.md (pinned commit) lists only Medtronic's 0xF0xx
         // types. Skipped: the basal comes from the snapshot.
         0x00A5, 0x00AA,
@@ -251,7 +251,7 @@ internal object PumpEvents {
      * lost), used for a "delivered" without "programmed".
      * Not believed and not used, but reported in unparsed: a bolus part or meal with a special value instead of the
      * dose or grams, a dose below 0 or above [MAX_BOLUS_UNITS], grams below 0 or above [MAX_MEAL_GRAMS], and a second
-     * "delivered" for a bolus id whose "programmed" is already taken (a dual bolus is not seen on a 740G; an extra dose
+     * "delivered" for a bolus id whose "programmed" is already taken (a dual bolus is not seen on the pump yet; an extra dose
      * would be worse than a counter).
      */
     fun build(records: List<RawHistoryRecord>, stored: HistoryReferenceLocal?, contiguousTo: Long?): PumpEventsResult {

@@ -10,8 +10,24 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-11 (in `main`, no tag yet)
 For the user:
+- 2026-11-29 — the phone's always-on display is brighter (the owner: our part of it was too dim): the number and the
+  arrow pure white and bold, the small line in a heavier font, the greys, dots and lines lighter and a little
+  thicker; the author's light sensor no longer dims the overlay (it went down to 30 % in the dark): Samsung's
+  always-on screen already sets its own brightness by the light (one line in his file, hook `aod-bright`; his
+  "Opacity" slider still dims it). The widget "JugglucoNGmod" shows the pump's active
+  insulin as one more small line under the reading's age, by the always-on display's rule: "IOB 2.4", "IOB 0" at
+  zero, the pump's reading time once older than 10 min, nothing past 30 min, without a pump or without a fresh
+  glucose value; a line that does not fit the widget's width is left out, never cut; in the "number on top" layout
+  the three small lines stay within the number's height, so the chart keeps its size.
+- 2026-11-29 — the "Pump" window is laid out anew: a pump card on top (the link state, when the pump was read, active
+  insulin, reservoir, battery and basal as tiles, faded while not connected); the pairing wizard as one card with
+  "Step N of 4" (each warning with a title, the steps on the pump's menu as plates, the name to pick highlighted, the
+  way back folded); "Permanent operation" as the main switch card; record warnings as amber notices, urgent ones red
+  with the first sentence bold; the settings show only once the pump is paired or permanent operation is on; the link,
+  key database, values and journal details in one folded "Diagnostics" row. The "Before you start" warning no longer
+  names a pump model, firmware or phone. Our files only.
 - 2026-11-27 — pump data over Bluetooth in place of the CareLink cloud. For the MiniMed 7xx pumps (740G, 770G, 780G;
-  checked on a 740G, the 770G and 780G only by what other projects report): the phone reads the pump directly over
+  checked on one pump of the family, the others only by what other projects report): the phone reads the pump directly over
   Bluetooth, read only, without MiniMed Mobile, a cloud or a sign-in. The journal, the chart basal, the "IoB" chip,
   the watch face and Nightscout get the pump data. Not checked over Bluetooth yet: the marks of a bolus in progress,
   stopped early, square or dual wave; SmartGuard auto mode and filling the reservoir - their records may not reach
@@ -27,7 +43,7 @@ For the user:
   1 of theirs replaced).
   The pump is not called while another app's Bluetooth server sits in front of ours (Android 14 and newer) (it would
   hang there and Android would erase the pairing); the pump window and a notification say so, Bluetooth off and on or the other app leaving
-  brings it back; OMRON connect is named when installed.
+  brings it back; an app known to do this is named when it is installed.
   Since 2026-11-28 (build 19) the warning is honest and urgent: not calling the pump does not keep it away (it may
   still connect through the phone's own system advertisements, and the phone then erases the pairing 30 s later), so
   a pop-up notification on its own "Pump: urgent" channel asks at once to turn Bluetooth off and on; the window says
@@ -42,9 +58,9 @@ For the user:
   refresh and the position; of the author's AOD settings chart on/off and size, text size, arrow on/off, the delta
   interval, position and opacity still act, font, weight and "show delta" do not. One hook in the author's files, 2
   lines (`aod-block`, see HOOKS.md); if our block fails, the author's own drawing is shown. Samsung's always-on
-  display (One UI 6.1, measured 2026-11-26) keeps the screen suspended and shows a redrawn window only when the
+  display (measured 2026-11-26) keeps the screen suspended and shows a redrawn window only when the
   system wakes it for about 2 s, every one to a few minutes - the author's look froze the same way; a window added
-  anew it shows (xDrip+'s always-on display replaces its window every minute and kept changing on the owner's phone,
+  anew it shows (xDrip+'s always-on display replaces its window every minute and kept changing on a test phone,
   2026-11-27). So while a Samsung phone's screen dozes the block takes the author's overlay window down and adds it
   again about once a minute (`mod/aod/ModAodWindow`), shows the time of the reading rather than its age, and skips a refresh that
   would draw the same picture. The pump's active insulin follows on the same line ("+0,9 · 17:01 · IOB 2,4"), from
@@ -84,7 +100,7 @@ Build and checks:
 ## mod-1.3.3-11 — 2026-11-24 (based on JugglucoNG 1.3.3-Alpha; candidate 11, the first GitHub release; the same
 code as candidate 10, checked on a phone and a watch)
 For the user:
-- 2026-11-23 — CareLink for the MiniMed 740G pump: every 5 min (or 10, 15) the app takes the pump data from the
+- 2026-11-23 — CareLink for the MiniMed 7xx pumps: every 5 min (or 10, 15) the app takes the pump data from the
   Medtronic CareLink cloud (sent there by MiniMed Mobile). The journal gets the pump boluses and the carbs from the
   pump's bolus calculator, the chart the real basal (normal and temporary; a pump stop is a gap with a note), the
   "IoB" chip the pump's active insulin; the author's code sends the records to Nightscout. Own "CareLink" window from

@@ -9,6 +9,7 @@ import tk.glucodata.NotificationChartModelSource
 import tk.glucodata.R
 import tk.glucodata.WidgetDisplaySource
 import tk.glucodata.chart.HistoryChartModel
+import tk.glucodata.mod.iob.ModPumpIobLine
 import java.util.Date
 
 /**
@@ -77,6 +78,7 @@ object ModWidgetData {
             points = points,
             range = range,
             deltaPoints = deltaPoints,
+            iobText = ModPumpIobLine.current(context, System.currentTimeMillis()),
         )
     }
 

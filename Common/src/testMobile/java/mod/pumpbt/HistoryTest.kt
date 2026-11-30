@@ -91,7 +91,7 @@ class HistoryTest {
             HistoryEvent.BolusProgrammed(0x0102, 0x3C, 0.0, 3.0, 120),
             parse(0x005A, "0201" + "3c" + "00000000" + "1e0000ff" + "7800"),
         )
-        // 0x0066 in 2 bytes, as the 740G sends it: flags 0x04 (activation) + activation "bolus wizard"
+        // 0x0066 in 2 bytes, as the pump sends it: flags 0x04 (activation) + activation "bolus wizard"
         assertEquals(HistoryEvent.BolusProgrammedDetails(0x04, 0x3C), parse(0x0066, "04" + "3c"))
         // all optional fields: delay, template, activation, reason flags without fields
         assertEquals(HistoryEvent.BolusProgrammedDetails(0x1F, 0x33), parse(0x0066, "1f" + "0500" + "02" + "33"))
@@ -104,7 +104,7 @@ class HistoryTest {
         // P2: flags 0x03 (activation + end reason), start offset 0, activation, end reason 0x33
         val p2Auto = HistoryRecord.parse(bytesOf(0x96, 0x00, 11, 0, 0, 0, 0, 0, 0x03, 0, 0, 0, 0, 0x5A, 0x33))
         assertEquals(HistoryEvent.BolusDeliveredDetails(0x03, 0, 0x5A, 0x33, null), p2Auto.event)
-        // 6 bytes, as the 740G sends it: flags 0x02 (end reason), start offset 64 s, end reason undetermined
+        // 6 bytes, as the pump sends it: flags 0x02 (end reason), start offset 64 s, end reason undetermined
         assertEquals(HistoryEvent.BolusDeliveredDetails(0x02, 64, null, 0x0F, null), parse(0x0096, "02" + "40000000" + "0f"))
         // annunciation id
         assertEquals(HistoryEvent.BolusDeliveredDetails(0x06, 1, null, 0x3C, 0x0201), parse(0x0096, "06" + "01000000" + "3c" + "0102"))

@@ -190,16 +190,16 @@ internal object PumpLinkRules {
      * Phone log of 28.11: on every connection of the paired pump Android asks it to encrypt the link (SMP Security
      * Request) and removes the bond when that does not happen within 30 s. Before encrypting, the pump reads the CCCDs
      * (0x2902) of all phone services from handle 1 up to the end of ours; a service of another app whose server does
-     * not answer that read (OMRON connect) keeps the pump waiting past 30 s. An app cannot drop the link before that:
+     * not answer that read keeps the pump waiting past 30 s. An app cannot drop the link before that:
      * the SMP channel holds it 60 s and `BluetoothGattServer.cancelConnection` does nothing for an incoming connection.
      * Android gives a new service the handles right after the service with the largest start handle and never hands
-     * out freed ranges again; on Android 14 (a Samsung phone, logcat 28.11) the first app service starts at 134.
-     * 28.11: our SAKE got 134 after Bluetooth on, then 161 after our process restarted - behind OMRON at 157-160, and the pump hung.
+     * out freed ranges again; on Android 14 (logcat 28.11) the first app service starts at 134.
+     * 28.11: our SAKE got 134 after Bluetooth on, then 161 after our process restarted - behind another app's server at 157-160, and the pump hung.
      * So the paired pump is not called while another app's services may lie in front of ours.
      *
      * Why nothing is learned and "the pump came through once" does not count: on Android 14+ the first app service is
      * always 134 (AOSP; logcat 28.11), so there is nothing to learn. A server that answered the pump once may stay
-     * silent later: on 28.11 the OMRON connect process was alive in the background and did not answer - likely frozen
+     * silent later: on 28.11 the other app's process was alive in the background and did not answer - likely frozen
      * by Android as a cached app (a guess). So only the person's "call the pump anyway" lets the pump come with
      * another app in front, and only until the process ends (kept in memory, not in a file; cleared when Bluetooth
      * turns off and when the link stops). On Android 13 and older there is no protection: our handle is compared
@@ -226,7 +226,7 @@ internal object PumpLinkRules {
         else -> Front.FOREIGN
     }
 
-    /** The first app service handle on Android 14 (a Samsung phone, logcat 28.11; LE Audio services at 40, 90, 130). */
+    /** The first app service handle on Android 14 (logcat 28.11; LE Audio services at 40, 90, 130). */
     const val ANDROID14_FIRST_APP_HANDLE = 134
 
     /**
@@ -310,7 +310,7 @@ internal object PumpLinkRules {
     fun heldBondLossLine(device: String): String =
         "Android removed the bond of $device right after it hung on another app's server: turn Bluetooth off and on, then pair again"
 
-    /** OMRON connect: its GATT server held the pump on 28.11. */
+    /** OMRON connect: its GATT server can hold the pump (it does not answer the pump's read). */
     const val OMRON_CONNECT = "com.omronhealthcare.omronconnect"
 
     /** Apps whose GATT server held the pump (28.11): the window and one notification name them while installed. */
@@ -435,7 +435,7 @@ internal object PumpLinkRules {
     /**
      * The history read after "first record" ([first], the smallest number seen during it: [firstSeq]) and "last record"
      * ([last], the largest number seen: [lastSeq]). Only "last record" decides success: a failed, refused or
-     * unanswered "first record" just leaves the oldest record unknown (the 740G's support for it is not verified).
+     * unanswered "first record" just leaves the oldest record unknown (the pump's support for it is not verified).
      * The oldest is trusted only after a successful answer and when it is not above the newest.
      */
     fun historyPlan(from: Long?, first: EndAnswer, firstSeq: Long?, last: EndAnswer, lastSeq: Long?): HistoryPlan {

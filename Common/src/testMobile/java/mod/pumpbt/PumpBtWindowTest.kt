@@ -360,6 +360,23 @@ class PumpBtWindowTest {
     }
 
     @Test
+    fun wizardStepNumbersAndFadedValues() {
+        assertEquals(1, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.WARNINGS))
+        assertEquals(2, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.PHONE))
+        // the start, the key database and the pairing are one step for the person
+        for (s in listOf(PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING)) {
+            assertEquals(s.toString(), 3, PumpBtWindow.wizardStepNumber(s))
+        }
+        assertEquals(PumpBtWindow.WIZARD_STEPS, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.PAIRED))
+        assertEquals(0, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.NONE))
+        // only a connected pump shows its numbers as current
+        assertFalse(PumpBtWindow.valuesFaded(PumpBtLinkStatus.CONNECTED))
+        for (s in PumpBtLinkStatus.values().filter { it != PumpBtLinkStatus.CONNECTED }) {
+            assertTrue(s.toString(), PumpBtWindow.valuesFaded(s))
+        }
+    }
+
+    @Test
     fun anOwnerNeverSeesTheWarnings() {
         // paired once (read from the store at once) - not the warnings, even before "accepted" is known
         assertEquals(PumpBtWizardStep.PAIRED, PumpBtWindow.wizardStep(newcomer.copy(paired = true), off))

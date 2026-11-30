@@ -68,10 +68,10 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
     ): Bitmap {
         val subSize = numberSizePx * SUB_SHARE
         val topPad = dp(BLOCK_TOP_DP)
-        setText(numberSizePx, palette.value)
+        setText(numberSizePx, palette.value, NUMBER_FACE)
         text.getTextBounds("0", 0, 1, bounds)
         val digitsHeight = bounds.height().toFloat()
-        setText(subSize, palette.secondary)
+        setText(subSize, palette.secondary, SUB_FACE)
         text.getTextBounds("0", 0, 1, bounds)
         val subHeight = bounds.height().toFloat()
         val subGap = numberSizePx * SUB_GAP_SHARE
@@ -104,12 +104,12 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         if (value.stale != null || numberText.isNullOrEmpty()) {
             // no fresh value: the text in the number's place, smaller, grey; no arrow, change or age
             val s = value.stale ?: return
-            setFitted(s, subSize * STALE_SHARE, palette.secondary, width)
+            setFitted(s, subSize * STALE_SHARE, palette.secondary, width, SUB_FACE)
             text.getTextBounds(s, 0, s.length, bounds)
             canvas.drawText(s, cx - text.measureText(s) / 2f, topPad + digitsHeight / 2f - bounds.exactCenterY(), text)
             return
         }
-        setText(numberSizePx, palette.value)
+        setText(numberSizePx, palette.value, NUMBER_FACE)
         val numberWidth = text.measureText(numberText)
         val arrowSize = numberSizePx * ARROW_SHARE
         val arrowGap = numberSizePx * ARROW_GAP_SHARE
@@ -127,17 +127,17 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         }
         value.sub?.takeIf { it.isNotEmpty() }?.let { s ->
             // a large AOD text size makes "+0,9 · 17:01 · IOB 2,4 (16:40)" wider than the screen: shrunk, not cut
-            setFitted(s, subSize, palette.secondary, width)
+            setFitted(s, subSize, palette.secondary, width, SUB_FACE)
             canvas.drawText(s, cx - text.measureText(s) / 2f, baseline + subGap + subHeight, text)
         }
     }
 
-    /** The text paint at [size], shrunk so [s] fits the block's [width] inside the side margins. */
-    private fun setFitted(s: String, size: Float, color: Int, width: Int) {
-        setText(size, color)
+    /** The text paint at [size] in [face], shrunk so [s] fits the block's [width] inside the side margins. */
+    private fun setFitted(s: String, size: Float, color: Int, width: Int, face: Typeface) {
+        setText(size, color, face)
         val maxWidth = width - 2 * dp(ModAodStyle.SIDE_DP)
         val w = text.measureText(s)
-        if (w > maxWidth && w > 0f && maxWidth > 0f) setText(size * maxWidth / w, color)
+        if (w > maxWidth && w > 0f && maxWidth > 0f) setText(size * maxWidth / w, color, face)
     }
 
     /**
@@ -269,7 +269,7 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
 
     /**
      * The watch face's trend arrow (upstream's `ComplicationRenderer.drawArrow` proportions: angle from
-     * `TrendArrowAngle`, a double head past 2 mg/dL/min) in the dim mode's thin stroke.
+     * `TrendArrowAngle`, a double head past 2 mg/dL/min) in a stroke that goes with the bold digits ([ARROW_STROKE]).
      */
     private fun drawArrow(canvas: Canvas, left: Float, top: Float, size: Float, rate: Float, color: Int) {
         val cx = left + size / 2f
@@ -305,14 +305,20 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         canvas.restore()
     }
 
-    private fun setText(size: Float, color: Int) {
+    private fun setText(size: Float, color: Int, face: Typeface = Typeface.DEFAULT) {
         text.textSize = size.coerceAtLeast(1f)
         text.color = color
-        text.typeface = Typeface.DEFAULT
+        text.typeface = face
         text.style = Paint.Style.FILL
     }
 
     companion object {
+        /** The number: bold (the owner, 29.11: too dim on the phone - a thicker stroke lights more of each digit). */
+        val NUMBER_FACE: Typeface = Typeface.DEFAULT_BOLD
+
+        /** The small line and the "no new value" text: medium, between the bold number and the chart's labels. */
+        val SUB_FACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
         /** Shares of the number's size: the arrow, the space before it, the small line and its gap. */
         const val ARROW_SHARE = 0.55f
         const val ARROW_GAP_SHARE = 0.18f
@@ -320,8 +326,8 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         const val SUB_GAP_SHARE = 0.28f
         /** The "no new value" text, a share of the small line's size before it is fitted to the width. */
         const val STALE_SHARE = 1.4f
-        /** The arrow's stroke, a share of its size (the watch face's dim mode: 0.07). */
-        const val ARROW_STROKE = 0.08f
+        /** The arrow's stroke, a share of its size (the watch face's dim mode: 0.07; 0.08 before 29.11): next to the bold digits. */
+        const val ARROW_STROKE = 0.14f
         const val BLOCK_TOP_DP = 16f
         const val CHART_GAP_DP = 20f
 

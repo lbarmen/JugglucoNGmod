@@ -19,8 +19,8 @@ What the app itself can do is in the [author's README](/README.md).
 ## What JugglucoNGmod adds
 
 ### MiniMed 7xx pumps over Bluetooth
-For the MiniMed 7xx pumps (740G, 770G, 780G). Checked on a 740G with a Samsung phone on Android 14; the 770G and 780G
-only by what other projects (OpenMinimed) report - not checked by us. The phone reads the pump directly over
+For the MiniMed 7xx pumps (740G, 770G, 780G). Checked by us on one pump of the family; the other models only by
+what other projects (OpenMinimed) report. The phone reads the pump directly over
 Bluetooth, in place of the MiniMed Mobile app: no cloud and no sign-in. Read only - the app sends the pump no doses
 and no settings, only read requests (the pairing adds the phone to the pump's list of devices); make dose decisions
 by the pump's own screen.
@@ -72,8 +72,8 @@ The watch is updated by hand: install the watch APK as a file or via adb; the wa
 | Signing | upstream key | own key, fingerprint in [`mod/mod-cert.sha256`](/mod/mod-cert.sha256) | 1.3.2-2 |
 | In-app update | — | from the releases of this repository (the first is 1.3.3-11): Settings → "App updates" → "Check automatically"; phone only, the watch is updated by hand | 1.3.2-2 |
 | Clone mode, BloodControl service (for AiDEX) | present | do not work: they need secrets of the JugglucoNG author | 1.3.2-2 |
-| Home-screen widget | two widgets: a card with the number, arrow and a 6 h chart (not transparent), and the number with arrow; no change over 5 min, no reading age | a third widget "JugglucoNGmod" in the xDrip look: transparent, number in range color, arrow, change over 5 min, "N min ago", 3 h of 5-minute dots; own settings window with a live preview (checked on a phone, 2026-11-21) | 1.3.3-10 |
-| MiniMed 7xx pump (740G, 770G, 780G) | — | checked on a 740G only (770G, 780G - by what OpenMinimed reports, not checked by us); read directly over Bluetooth, read only, no cloud: pump boluses and carbs in the journal, the real basal on the chart, the pump's active insulin in "IoB", sent to Nightscout; own "Pump" window with a pairing wizard, and warnings | |
+| Home-screen widget | two widgets: a card with the number, arrow and a 6 h chart (not transparent), and the number with arrow; no change over 5 min, no reading age | a third widget "JugglucoNGmod" in the xDrip look: transparent, number in range color, arrow, change over 5 min, "N min ago", 3 h of 5-minute dots, the pump's active insulin ("IOB …") as a small line under the reading's age; own settings window with a live preview (checked on a phone, 2026-11-21; the active insulin line 2026-11-30) | 1.3.3-10 |
+| MiniMed 7xx pump (740G, 770G, 780G) | — | checked by us on one pump of the family (the others - by what OpenMinimed reports); read directly over Bluetooth, read only, no cloud: pump boluses and carbs in the journal, the real basal on the chart, the pump's active insulin in "IoB", sent to Nightscout; own "Pump" window with a pairing wizard, and warnings | |
 | Own watch face | the author's face | own face "JugglucoNGmod" on the whole circle: glucose, arrow, change, age in seconds, 1/3/6 h chart with hour lines and forecast, both batteries, active insulin from the pump; the dim screen's brightness 70–100 % set on the watch (since 2026-11-29); the author's face is "JugglucoNGmod classic" (checked on a watch, 2026-11-18 – 2026-11-23) | 1.3.3-11 |
 | Alarms on the watch | only on/off of each alarm comes from the phone; buttons 52 dp | the phone's alarm settings come to the watch; vibration only; own alarm screen with large buttons; "Snooze alarm" for a watch button snoozes on the watch and the phone (checked on a watch, 2026-11-21) | 1.3.3-11 |
 | Heart rate and steps | — | from the watch to the phone: the "JugglucoNGmod watch" screen (checked on a watch, 2026-11-20) | 1.3.3-11 |

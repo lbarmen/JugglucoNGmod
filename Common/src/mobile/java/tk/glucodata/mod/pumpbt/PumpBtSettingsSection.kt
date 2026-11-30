@@ -80,6 +80,8 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             subtitle = stringResource(R.string.mod_carelink_write_carbs_hint),
             checked = state.writeCarbs,
             onCheckedChange = actions.onWriteCarbs,
+            icon = Symbols.RestaurantFilled,
+            iconTint = MaterialTheme.colorScheme.primary,
             position = CardPosition.MIDDLE,
         )
         SettingsSwitchItem(
@@ -87,6 +89,8 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             subtitle = stringResource(R.string.mod_carelink_nightscout_hint),
             checked = state.sendToNightscout,
             onCheckedChange = actions.onNightscout,
+            icon = Symbols.CloudUploadFilled,
+            iconTint = MaterialTheme.colorScheme.primary,
             position = CardPosition.BOTTOM,
         )
     }

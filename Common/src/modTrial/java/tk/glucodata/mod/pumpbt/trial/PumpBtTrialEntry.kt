@@ -419,7 +419,7 @@ private class TrialPump {
 
     private fun delivered(at: LocalDateTime, id: Int, units: Double) {
         add(0x0069, at, bolusBody(id, units))
-        // part 2: flags (bit 1 - end reason), start offset 0 s, end reason 0x0F (as the 740G writes it)
+        // part 2: flags (bit 1 - end reason), start offset 0 s, end reason 0x0F (as the pump writes it)
         add(0x0096, at, bytes(0x02) + u32(0) + bytes(0x0F))
     }
 

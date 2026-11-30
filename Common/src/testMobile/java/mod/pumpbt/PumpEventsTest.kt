@@ -23,7 +23,7 @@ import java.time.LocalDateTime
 
 /**
  * PumpEvents: bolus parts, dating and the "held" rule. All bytes are made up (record layout per OpenMinimed and the
- * 740G trial of 27.11, without its values).
+ * pump trial of 27.11, without its values).
  */
 class PumpEventsTest {
 
@@ -46,10 +46,10 @@ class PumpEventsTest {
     private fun programmed(seq: Long, offset: Int, id: Int, tenths: Int) = raw(0x005A, seq, offset, bolusBody(id, tenths))
     private fun delivered(seq: Long, offset: Int, id: Int, tenths: Int) = raw(0x0069, seq, offset, bolusBody(id, tenths))
 
-    /** 0x0066 as the 740G sends it: flags 0x04 + activation. */
+    /** 0x0066 as the pump sends it: flags 0x04 + activation. */
     private fun programmedDetails(seq: Long, offset: Int, activation: Int = 0x3C) = raw(0x0066, seq, offset, "04%02x".format(activation))
 
-    /** 0x0096 as the 740G sends it: flags 0x02 + start offset + end reason. */
+    /** 0x0096 as the pump sends it: flags 0x02 + start offset + end reason. */
     private fun deliveredDetails(seq: Long, offset: Int, endReason: Int = 0x0F) = raw(0x0096, seq, offset, "02" + "00000000" + "%02x".format(endReason))
 
     private fun boluses(r: PumpEventsResult): List<BolusEvent> = r.events.filterIsInstance<BolusEvent>()
@@ -91,7 +91,7 @@ class PumpEventsTest {
 
     @Test
     fun stoppedAndZeroBoluses() {
-        // format per OpenMinimed, not seen on a 740G: end reason 0x3C (cancelled), less delivered than programmed
+        // format per OpenMinimed, not seen on the pump: end reason 0x3C (cancelled), less delivered than programmed
         val stopped = PumpEvents.build(
             listOf(ref(10, 3600, 9), programmed(11, 10, 1, 40), programmedDetails(12, 10), delivered(13, 70, 1, 15), deliveredDetails(14, 70, 0x3C)),
             null, 14,
@@ -102,7 +102,7 @@ class PumpEventsTest {
         assertEquals(1.5, s.deliveredUnits!!, 0.0)
         assertEquals(0x3C, s.endReason)
 
-        // format per OpenMinimed, not seen on a 740G: nothing delivered
+        // format per OpenMinimed, not seen on the pump: nothing delivered
         val zero = PumpEvents.build(listOf(ref(10, 3600, 9), programmed(11, 10, 2, 20), delivered(12, 15, 2, 0)), null, 12)
         val z = boluses(zero).single()
         assertTrue(z.completed)

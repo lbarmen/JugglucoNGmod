@@ -113,7 +113,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
             write()
         }
 
-    /** The notification about an installed app whose GATT server held the pump (OMRON connect) was given (build 17). */
+    /** The notification about an installed app whose GATT server can hold the pump was given (build 17). */
     var foreignAppTold: Boolean
         get() = synchronized(lock) { values.optBoolean(K_FOREIGN_APP_TOLD, false) }
         set(v) = synchronized(lock) { put(K_FOREIGN_APP_TOLD, v) }

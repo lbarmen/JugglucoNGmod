@@ -33,7 +33,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
- * Made-up history records for the B2 tests (record layout per OpenMinimed and the 740G trial of 27.11, none of its
+ * Made-up history records for the B2 tests (record layout per OpenMinimed and the pump trial of 27.11, none of its
  * values): reference times on 2026-10-[day], boluses, meals, sensor values.
  */
 internal object B2Fixtures {

@@ -48,7 +48,7 @@
     <string name="mod_pumpbt_stop">Остановить</string>
     <string name="mod_pumpbt_read_again">Прочитать ещё раз</string>
     <string name="mod_pumpbt_stop_by_switch">Чтобы остановить связь, выключите «Постоянную работу».</string>
-    <string name="mod_pumpbt_pair_wait">Телефон ждёт помпу: %1$s (обычно до минуты — не останавливайте раньше)</string>
+    <string name="mod_pumpbt_pair_wait">Телефон ждёт помпу: %1$s</string>
     <string name="mod_pumpbt_pairing_failed">Сопряжение не завершилось. На помпе снова откройте «Дополнительно» → «Опции устройства» → «Управление устройствами» → «Подсоединить устройство» и выберите «%1$s». На телефоне подтвердите запрос на сопряжение (он может прийти уведомлением в шторке). Запроса нет — выключите и включите Bluetooth; не помогло — перезагрузите телефон. Телефон продолжает ждать сам: подключение обычно занимает до минуты, не останавливайте раньше.</string>
 
     <string name="mod_pumpbt_permanent">Постоянная работа</string>
@@ -142,20 +142,17 @@
     <string name="mod_pumpbt_cancel">Отмена</string>
 
     <!-- the pump window (part G2b) -->
-    <string name="mod_pumpbt_section_wizard">Сопряжение помпы</string>
+    <string name="mod_pumpbt_section_wizard">Подключение помпы</string>
     <string name="mod_pumpbt_wizard_warnings_title">Перед началом</string>
-    <string name="mod_pumpbt_warn_family">Для помп MiniMed семейства 7xx (740G, 770G, 780G). Проверено на 740G (MMT-1811, прошивка 6.28.3) с телефоном Samsung на Android 14; на 770G и 780G — только по сведениям других проектов (OpenMinimed), нами не проверено.</string>
+    <string name="mod_pumpbt_warn_family">Проверено на одной помпе этого семейства с одним телефоном; на других моделях и телефонах — только по сведениям других проектов (OpenMinimed), нами не проверено.</string>
     <string name="mod_pumpbt_warn_not_medical">Это не медицинское изделие, только просмотр: приложение читает помпу и ничего на ней не меняет. Решения о дозах принимайте по экрану помпы.</string>
-    <string name="mod_pumpbt_warn_unpair_minimed">MiniMed Mobile придётся отвязать от помпы. Тогда облако CareLink (отчёты врачу, родные, которые следят за данными) перестанет получать данные, а уведомления помпы перестанут приходить на телефон — помпа пищит сама.</string>
+    <string name="mod_pumpbt_warn_unpair_minimed">Облако CareLink (отчёты врачу, родные, которые следят за данными) перестанет получать данные, а уведомления помпы перестанут приходить на телефон — помпа пищит сама.</string>
     <string name="mod_pumpbt_warn_not_checked">Авто-режим SmartGuard и заправка резервуара не проверены: их записи могут не попасть в журнал или, возможно, попадут как болюсы.</string>
-    <string name="mod_pumpbt_warn_go_back">Как вернуть MiniMed Mobile: выключите «Постоянную работу», на помпе отвяжите «Mobile» с шестью цифрами («Управление устройствами»), в настройках Bluetooth телефона забудьте помпу и сопрягите MiniMed Mobile заново.</string>
+    <string name="mod_pumpbt_warn_go_back">Выключите «Постоянную работу», на помпе отвяжите «Mobile» с шестью цифрами («Управление устройствами»), в настройках Bluetooth телефона забудьте помпу и сопрягите MiniMed Mobile заново.</string>
     <string name="mod_pumpbt_accept">Понятно</string>
     <string name="mod_pumpbt_wizard_phone_title">Телефон не готов</string>
     <string name="mod_pumpbt_no_advertising">Телефон не умеет рекламу Bluetooth LE, и помпа не сможет к нему подключиться.</string>
     <string name="mod_pumpbt_wizard_start_title">Сопрягите помпу с этим телефоном</string>
-    <string name="mod_pumpbt_step_unpair_on_pump">На помпе: «Дополнительно» → «Опции устройства» → «Управление устройствами» — отвяжите MiniMed Mobile (датчик не трогайте).</string>
-    <string name="mod_pumpbt_step_pair_after_start">Нажмите «Начать сопряжение» ниже. Затем на помпе в том же меню ниже выберите «Подсоединить устройство» и «%1$s».</string>
-    <string name="mod_pumpbt_step_pair_on_pump">На помпе: «Дополнительно» → «Опции устройства» → «Управление устройствами» → «Подсоединить устройство» — выберите «%1$s».</string>
     <string name="mod_pumpbt_step_confirm">На телефоне подтвердите запрос на сопряжение (он может прийти уведомлением в шторке). Обычно это занимает до минуты: не останавливайте раньше и держите этот экран открытым.</string>
     <string name="mod_pumpbt_key_needs_internet">Для первого запуска один раз нужен интернет: база ключей помпы скачивается со страницы OpenMinimed.</string>
     <string name="mod_pumpbt_wizard_key_title">База ключей помпы</string>
@@ -166,35 +163,56 @@
     <string name="mod_pumpbt_wizard_paired_title">Помпа сопряжена</string>
     <string name="mod_pumpbt_paired_text">Включите «Постоянную работу»: тогда телефон держит связь с помпой в фоне и пишет её болюсы, углеводы и базал в журнал. Сопрягать заново нужно, только если телефон потерял помпу.</string>
     <string name="mod_pumpbt_turn_on">Включить постоянную работу</string>
-    <string name="mod_pumpbt_section_state">Состояние</string>
-    <string name="mod_pumpbt_link_connected">Помпа подключена</string>
-    <string name="mod_pumpbt_link_waiting">Ждём помпу: %1$d мин</string>
     <string name="mod_pumpbt_link_waiting_hint">Обычно она приходит за минуту; после обновления приложения или перезагрузки телефона бывает дольше.</string>
     <string name="mod_pumpbt_link_keep_bond">Сопряжение в настройках Bluetooth не удаляйте — если оно правда пропало, окно скажет само.</string>
     <string name="mod_pumpbt_link_bluetooth_off">Bluetooth выключен, данные помпы не придут. Включите его (быстрые настройки вверху экрана).</string>
-    <string name="mod_pumpbt_link_paused">Срочно: другое приложение мешает связи с помпой</string>
-    <string name="mod_pumpbt_link_pairing">Идёт сопряжение</string>
     <string name="mod_pumpbt_link_error">Ошибка связи: %1$s</string>
-    <string name="mod_pumpbt_link_off">Связь не запущена</string>
     <string name="mod_pumpbt_temp_basal_type">идёт, тип %1$s</string>
     <string name="mod_pumpbt_delivery_stopped">подача остановлена</string>
-    <string name="mod_pumpbt_warn_min">Меньше %1$d мин выбрать нельзя: помпа отдаёт данные примерно раз в 8 минут, а проверка идёт раз в 5, и при более коротком сроке предупреждение приходило бы, хотя всё в порядке. Выбранные раньше 5–15 мин действуют как %1$d мин.</string>
+    <string name="mod_pumpbt_warn_min">Меньше %1$d мин выбрать нельзя: помпа отдаёт данные примерно раз в 8 минут, и предупреждение приходило бы зря.</string>
     <string name="mod_pumpbt_no_pump_alerts">Тревоги самой помпы на телефон не приходят: помпа пищит сама.</string>
     <string name="mod_pumpbt_section_diagnostics">Диагностика</string>
     <string name="mod_pumpbt_diagnostics_show">Показать</string>
     <string name="mod_pumpbt_diagnostics_hide">Скрыть</string>
-    <string name="mod_pumpbt_diagnostics_hint">Этап связи, кнопки, значения, журнал связи — для разбора сбоев</string>
+    <string name="mod_pumpbt_diagnostics_hint">Связь, база ключей, журнал — для разбора сбоев</string>
 
     <string name="mod_pumpbt_iob_old">старше 30 мин (%1$s) — смотрите на помпе</string>
     <string name="mod_pumpbt_download_key">Скачать базу ключей</string>
 
     <string name="mod_pumpbt_front_title">Выключите и включите Bluetooth сейчас</string>
-    <string name="mod_pumpbt_front_text">Иначе телефон может стереть сопряжение с помпой. Другое приложение (например, OMRON connect) заняло Bluetooth раньше JugglucoNGmod. Помпа может подключиться в любую минуту, даже если приложение её не зовёт; тогда она может зависнуть на этом приложении, и через 30 секунд телефон сотрёт сопряжение. Тогда помпу придётся сопрягать заново. Датчик и часы ненадолго отключатся. После этого предупреждение обычно пропадает само (приложение проверяет раз в минуту); появилось снова — повторите. Чтобы не повторялось, добавьте другое приложение в «Приложения в глубоком сне» в настройках батареи.</string>
+    <string name="mod_pumpbt_front_text">Иначе телефон может стереть сопряжение с помпой. Другое приложение заняло Bluetooth раньше JugglucoNGmod. Помпа может подключиться в любую минуту, даже если приложение её не зовёт; тогда она может зависнуть на этом приложении, и через 30 секунд телефон сотрёт сопряжение. Тогда помпу придётся сопрягать заново. Датчик и часы ненадолго отключатся. После этого предупреждение обычно пропадает само (приложение проверяет раз в минуту); появилось снова — повторите. Чтобы не повторялось, добавьте другое приложение в «Приложения в глубоком сне» в настройках батареи.</string>
     <string name="mod_pumpbt_front_settings">Настройки Bluetooth</string>
     <string name="mod_pumpbt_front_anyway">Всё равно звать помпу</string>
     <string name="mod_pumpbt_front_anyway_ask">Пока другое приложение мешает, помпа при подключении может зависнуть на нём, через 30 секунд телефон сотрёт сопряжение, и помпу придётся сопрягать заново. Если звать помпу, она будет подключаться чаще, и риск выше. Надёжнее выключить и включить Bluetooth. Всё равно звать помпу?</string>
     <string name="mod_pumpbt_front_anyway_confirm">Звать</string>
     <string name="mod_pumpbt_front_pairing">Сначала выключите и включите Bluetooth, потом продолжайте сопряжение на помпе: другое приложение заняло Bluetooth раньше JugglucoNGmod, и сопряжение может сорваться.</string>
-    <string name="mod_pumpbt_bond_lost_held">Сопряжение стёр сам телефон: помпа зависла на Bluetooth-службе другого приложения (например, OMRON connect). Сначала выключите и включите Bluetooth и только потом нажимайте «Сопрячь заново» — иначе сопряжение сорвётся так же.</string>
+    <string name="mod_pumpbt_bond_lost_held">Сопряжение стёр сам телефон: помпа зависла на Bluetooth-службе другого приложения. Сначала выключите и включите Bluetooth и только потом нажимайте «Сопрячь заново» — иначе сопряжение сорвётся так же.</string>
     <string name="mod_pumpbt_foreign_app_hint">Установлен OMRON connect: его Bluetooth-сервер может мешать помпе. Если он ещё не в списке «Приложения в глубоком сне» в настройках батареи, добавьте его туда.</string>
+
+    <!-- the pump window, variant A of 29.11: the wizard card, the pump card -->
+    <string name="mod_pumpbt_wizard_step">Шаг %1$d из %2$d</string>
+    <string name="mod_pumpbt_warn_family_title">Для помп MiniMed 740G, 770G, 780G</string>
+    <string name="mod_pumpbt_warn_not_medical_title">Только просмотр</string>
+    <string name="mod_pumpbt_warn_unpair_minimed_title">MiniMed Mobile придётся отвязать</string>
+    <string name="mod_pumpbt_warn_not_checked_title">Что не проверено</string>
+    <string name="mod_pumpbt_warn_go_back_title">Как вернуть MiniMed Mobile</string>
+    <string name="mod_pumpbt_menu_options">Дополнительно</string>
+    <string name="mod_pumpbt_menu_device_options">Опции устройства</string>
+    <string name="mod_pumpbt_menu_managed">Управление устройствами</string>
+    <string name="mod_pumpbt_menu_pair">Подсоединить устройство</string>
+    <string name="mod_pumpbt_step_open_on_pump">На помпе откройте:</string>
+    <string name="mod_pumpbt_step_unpair_there">Отвяжите там MiniMed Mobile (датчик не трогайте).</string>
+    <string name="mod_pumpbt_step_press_start">Нажмите «Начать сопряжение» ниже. Затем на помпе в том же меню ниже выберите:</string>
+    <string name="mod_pumpbt_step_pick">и выберите:</string>
+    <string name="mod_pumpbt_pair_wait_hint">Обычно до минуты — не останавливайте раньше</string>
+    <string name="mod_pumpbt_read_ago">Прочитана %1$s</string>
+    <string name="mod_pumpbt_chip_connected">На связи</string>
+    <string name="mod_pumpbt_chip_waiting">Ждём · %1$d мин</string>
+    <string name="mod_pumpbt_chip_bluetooth_off">Bluetooth выключен</string>
+    <string name="mod_pumpbt_chip_paused">Пауза</string>
+    <string name="mod_pumpbt_chip_pairing">Сопряжение</string>
+    <string name="mod_pumpbt_chip_error">Ошибка связи</string>
+    <string name="mod_pumpbt_chip_off">Не запущена</string>
+    <string name="mod_pumpbt_unit_units">ЕД</string>
+    <string name="mod_pumpbt_unit_units_per_hour">ЕД/ч</string>
 </resources>

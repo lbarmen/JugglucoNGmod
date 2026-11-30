@@ -59,7 +59,7 @@
     <string name="mod_pumpbt_read_again">Read again</string>
     <string name="mod_pumpbt_stop_by_switch">To stop the link, turn Permanent operation off.</string>
     <!-- %1$s - duration (mod_pumpbt_duration) -->
-    <string name="mod_pumpbt_pair_wait">The phone is waiting for the pump: %1$s (usually up to a minute — do not stop earlier)</string>
+    <string name="mod_pumpbt_pair_wait">The phone is waiting for the pump: %1$s</string>
     <!-- %1$s - "Mobile NNNNNN" -->
     <string name="mod_pumpbt_pairing_failed">Pairing did not finish. On the pump, open Options → Device Options → Managed Devices → Pair Device again and pick %1$s. On the phone, confirm the pairing request (it may come as a notification). No request? Turn Bluetooth off and on; if that does not help, restart the phone. The phone keeps waiting by itself: connecting usually takes up to a minute, so do not stop it early.</string>
 
@@ -160,23 +160,18 @@
     <string name="mod_pumpbt_clear_confirm">Clear</string>
     <string name="mod_pumpbt_cancel">Cancel</string>
 
-    <!-- the pump window (part G2b). Pump menu names come from the owner's Russian 740G (27.11): the English ones are a translation, not checked on an English pump -->
-    <string name="mod_pumpbt_section_wizard">Pairing the pump</string>
+    <!-- the pump window (part G2b). Pump menu names come from a pump with a Russian menu: the English ones are a translation, not checked on an English pump -->
+    <string name="mod_pumpbt_section_wizard">Setting up the pump</string>
     <string name="mod_pumpbt_wizard_warnings_title">Before you start</string>
-    <string name="mod_pumpbt_warn_family">For MiniMed 7xx pumps (740G, 770G, 780G). Checked on a 740G (MMT-1811, firmware 6.28.3) with a Samsung phone on Android 14; on the 770G and 780G only by what other projects report (OpenMinimed), not checked by us.</string>
+    <string name="mod_pumpbt_warn_family">Checked on one pump of this family with one phone; other models and phones only by what other projects report (OpenMinimed), not checked by us.</string>
     <string name="mod_pumpbt_warn_not_medical">This is not a medical device and it only shows data: the app reads the pump and never changes anything on it. Make dose decisions by the pump\'s own screen.</string>
-    <string name="mod_pumpbt_warn_unpair_minimed">MiniMed Mobile has to be unpaired from the pump. Then the CareLink cloud (reports for the doctor, family following your data) stops getting data, and the pump\'s notifications no longer come to the phone — the pump beeps by itself.</string>
+    <string name="mod_pumpbt_warn_unpair_minimed">The CareLink cloud (reports for the doctor, family following your data) stops getting data, and the pump\'s notifications no longer come to the phone — the pump beeps by itself.</string>
     <string name="mod_pumpbt_warn_not_checked">SmartGuard auto mode and filling the reservoir are not checked: their records may not reach the journal, or may come in as boluses.</string>
-    <string name="mod_pumpbt_warn_go_back">To go back to MiniMed Mobile: turn Permanent operation off, on the pump unpair \"Mobile\" with six digits (Managed Devices), forget the pump in the phone\'s Bluetooth settings, and pair MiniMed Mobile again.</string>
+    <string name="mod_pumpbt_warn_go_back">Turn Permanent operation off, on the pump unpair \"Mobile\" with six digits (Managed Devices), forget the pump in the phone\'s Bluetooth settings, and pair MiniMed Mobile again.</string>
     <string name="mod_pumpbt_accept">Got it</string>
     <string name="mod_pumpbt_wizard_phone_title">The phone is not ready</string>
     <string name="mod_pumpbt_no_advertising">This phone cannot advertise over Bluetooth LE, so the pump cannot connect to it.</string>
     <string name="mod_pumpbt_wizard_start_title">Pair the pump with this phone</string>
-    <string name="mod_pumpbt_step_unpair_on_pump">On the pump: Options → Device Options → Managed Devices — unpair MiniMed Mobile (leave the sensor alone).</string>
-    <!-- %1$s - "Mobile NNNNNN" -->
-    <string name="mod_pumpbt_step_pair_after_start">Press Start pairing below. Then on the pump, in the same menu lower down, choose Pair Device and pick %1$s.</string>
-    <!-- %1$s - "Mobile NNNNNN" -->
-    <string name="mod_pumpbt_step_pair_on_pump">On the pump: Options → Device Options → Managed Devices → Pair Device — pick %1$s.</string>
     <string name="mod_pumpbt_step_confirm">On the phone, confirm the pairing request (it may come as a notification in the shade). It usually takes up to a minute: do not stop it earlier, and keep this screen open.</string>
     <string name="mod_pumpbt_key_needs_internet">The first start needs the internet once: the pump\'s key database is downloaded from the OpenMinimed page.</string>
     <string name="mod_pumpbt_wizard_key_title">Pump key database</string>
@@ -188,28 +183,21 @@
     <string name="mod_pumpbt_wizard_paired_title">The pump is paired</string>
     <string name="mod_pumpbt_paired_text">Turn on Permanent operation: the phone then stays linked to the pump in the background and writes its boluses, carbs and basal to the journal. Pair again only if the phone has lost the pump.</string>
     <string name="mod_pumpbt_turn_on">Turn on permanent operation</string>
-    <string name="mod_pumpbt_section_state">State</string>
-    <string name="mod_pumpbt_link_connected">Pump connected</string>
-    <!-- %1$d - whole minutes since the link began waiting -->
-    <string name="mod_pumpbt_link_waiting">Waiting for the pump: %1$d min</string>
     <string name="mod_pumpbt_link_waiting_hint">It usually comes within a minute; after an app update or a phone restart it can take longer.</string>
     <string name="mod_pumpbt_link_keep_bond">Do not remove the pairing in the phone\'s Bluetooth settings: if it is really gone, this window will say so.</string>
     <string name="mod_pumpbt_link_bluetooth_off">Bluetooth is off, so no pump data can come. Turn it on (quick settings at the top of the screen).</string>
-    <string name="mod_pumpbt_link_paused">Urgent: another app is blocking the pump link</string>
-    <string name="mod_pumpbt_link_pairing">A pairing is going on</string>
     <!-- %1$s - technical detail in English -->
     <string name="mod_pumpbt_link_error">Link error: %1$s</string>
-    <string name="mod_pumpbt_link_off">The link is not running</string>
     <!-- %1$s - the IDD type of a temporary basal the window cannot show, hex -->
     <string name="mod_pumpbt_temp_basal_type">running, type %1$s</string>
     <string name="mod_pumpbt_delivery_stopped">delivery stopped</string>
     <!-- %1$d - the lowest threshold over Bluetooth (CareLinkNotifier.BLUETOOTH_MIN_WARN_MIN) -->
-    <string name="mod_pumpbt_warn_min">Less than %1$d min is not offered: the pump brings its data about every 8 minutes and the check runs every 5, so a shorter wait would warn while all is well. An older choice of 5–15 min works as %1$d min.</string>
+    <string name="mod_pumpbt_warn_min">Less than %1$d min is not offered: the pump brings its data about every 8 minutes, so a shorter wait would warn for nothing.</string>
     <string name="mod_pumpbt_no_pump_alerts">The pump\'s own alarms do not come to the phone: the pump beeps by itself.</string>
     <string name="mod_pumpbt_section_diagnostics">Diagnostics</string>
     <string name="mod_pumpbt_diagnostics_show">Show</string>
     <string name="mod_pumpbt_diagnostics_hide">Hide</string>
-    <string name="mod_pumpbt_diagnostics_hint">Link stage, buttons, values, link journal — for finding faults</string>
+    <string name="mod_pumpbt_diagnostics_hint">Link, key database, journal — for finding faults</string>
 
     <!-- %1$s - "2 h 5 min ago": the active insulin's own time; the plate does not show it either -->
     <string name="mod_pumpbt_iob_old">older than 30 min (%1$s) — check the pump</string>
@@ -217,12 +205,44 @@
 
     <!-- build 17, texts of build 19: another app's Bluetooth server sits in front of ours; the pump may still connect and the phone erase the pairing -->
     <string name="mod_pumpbt_front_title">Turn Bluetooth off and on now</string>
-    <string name="mod_pumpbt_front_text">Otherwise the phone may erase the pump\'s pairing. Another app (for example, OMRON connect) got hold of Bluetooth before JugglucoNGmod. The pump may connect any minute, even though the app does not call it; then it may get stuck on that app, and after 30 seconds the phone erases the pairing. Then the pump has to be paired again. The sensor and the watch drop off for a moment. After that the warning usually goes away by itself (the app checks every minute); if it comes back, do it again. To keep it from happening, add the other app to the deep sleeping apps in the phone\'s battery settings.</string>
+    <string name="mod_pumpbt_front_text">Otherwise the phone may erase the pump\'s pairing. Another app got hold of Bluetooth before JugglucoNGmod. The pump may connect any minute, even though the app does not call it; then it may get stuck on that app, and after 30 seconds the phone erases the pairing. Then the pump has to be paired again. The sensor and the watch drop off for a moment. After that the warning usually goes away by itself (the app checks every minute); if it comes back, do it again. To keep it from happening, add the other app to the deep sleeping apps in the phone\'s battery settings.</string>
     <string name="mod_pumpbt_front_settings">Bluetooth settings</string>
     <string name="mod_pumpbt_front_anyway">Call the pump anyway</string>
     <string name="mod_pumpbt_front_anyway_ask">While the other app is in the way, the pump may get stuck on it when it connects, after 30 seconds the phone erases the pairing, and the pump has to be paired again. Calling the pump makes it connect more often, so the risk is higher. Turning Bluetooth off and on is safer. Call the pump anyway?</string>
     <string name="mod_pumpbt_front_anyway_confirm">Call</string>
     <string name="mod_pumpbt_front_pairing">Turn Bluetooth off and on first, then go on with the pairing on the pump: another app got hold of Bluetooth before JugglucoNGmod, and the pairing may fail.</string>
-    <string name="mod_pumpbt_bond_lost_held">The phone erased the pairing itself: the pump got stuck on another app\'s Bluetooth service (for example, OMRON connect). Turn Bluetooth off and on first, and only then press \"Pair again\" — otherwise the pairing fails the same way.</string>
+    <string name="mod_pumpbt_bond_lost_held">The phone erased the pairing itself: the pump got stuck on another app\'s Bluetooth service. Turn Bluetooth off and on first, and only then press \"Pair again\" — otherwise the pairing fails the same way.</string>
     <string name="mod_pumpbt_foreign_app_hint">OMRON connect is installed: its Bluetooth server may get in the pump\'s way. If it is not yet among the deep sleeping apps in the phone\'s battery settings, add it there.</string>
+
+    <!-- the pump window, variant A of 29.11: the wizard card, the pump card -->
+    <!-- %1$d - this step, %2$d - all steps -->
+    <string name="mod_pumpbt_wizard_step">Step %1$d of %2$d</string>
+    <string name="mod_pumpbt_warn_family_title">For MiniMed 740G, 770G, 780G</string>
+    <string name="mod_pumpbt_warn_not_medical_title">Only viewing</string>
+    <string name="mod_pumpbt_warn_unpair_minimed_title">MiniMed Mobile has to be unpaired</string>
+    <string name="mod_pumpbt_warn_not_checked_title">Not checked</string>
+    <string name="mod_pumpbt_warn_go_back_title">How to go back to MiniMed Mobile</string>
+    <!-- pump menu names: a translation of the Russian menu, not checked on an English pump -->
+    <string name="mod_pumpbt_menu_options">Options</string>
+    <string name="mod_pumpbt_menu_device_options">Device Options</string>
+    <string name="mod_pumpbt_menu_managed">Managed Devices</string>
+    <string name="mod_pumpbt_menu_pair">Pair Device</string>
+    <string name="mod_pumpbt_step_open_on_pump">On the pump, open:</string>
+    <string name="mod_pumpbt_step_unpair_there">Unpair MiniMed Mobile there (leave the sensor alone).</string>
+    <string name="mod_pumpbt_step_press_start">Press Start pairing below. Then on the pump, in the same menu lower down, choose:</string>
+    <string name="mod_pumpbt_step_pick">and pick:</string>
+    <string name="mod_pumpbt_pair_wait_hint">Usually up to a minute — do not stop earlier</string>
+    <!-- %1$s - "2 min ago", "just now" -->
+    <string name="mod_pumpbt_read_ago">Read %1$s</string>
+    <!-- the pump card's state label: short -->
+    <string name="mod_pumpbt_chip_connected">Connected</string>
+    <string name="mod_pumpbt_chip_waiting">Waiting · %1$d min</string>
+    <string name="mod_pumpbt_chip_bluetooth_off">Bluetooth off</string>
+    <string name="mod_pumpbt_chip_paused">Paused</string>
+    <string name="mod_pumpbt_chip_pairing">Pairing</string>
+    <string name="mod_pumpbt_chip_error">Link error</string>
+    <string name="mod_pumpbt_chip_off">Not running</string>
+    <!-- units of a pump tile, after a big number -->
+    <string name="mod_pumpbt_unit_units">U</string>
+    <string name="mod_pumpbt_unit_units_per_hour">U/h</string>
 </resources>

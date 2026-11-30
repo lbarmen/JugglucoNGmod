@@ -34,7 +34,7 @@ internal object PumpBtKey {
     val CHAIN = listOf(PINNED_URL, MAIN_URL)
 
     /**
-     * The CRC of the database the trial passed with on a 740G (27.11). Another CRC is accepted (the database checks
+     * The CRC of the database the pump trial passed with (27.11). Another CRC is accepted (the database checks
      * itself); it only leaves a journal line ([crcLine]).
      */
     const val KNOWN_CRC = "F75995E7"

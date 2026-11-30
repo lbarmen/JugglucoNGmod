@@ -45,7 +45,7 @@ sealed class HistoryEvent {
     /**
      * Bolus delivered, part 2 (0x0096; follows part 1). Activation type (IDS): 0x0F undetermined, 0x33 manual,
      * 0x3C recommended (bolus wizard), 0x55 recommendation changed by the user, 0x5A commanded (SmartGuard auto
-     * correction). End reason: 0x0F undetermined, 0x33 all delivered, 0x3C cancelled, 0x55 error - the 740G writes 0x0F
+     * correction). End reason: 0x0F undetermined, 0x33 all delivered, 0x3C cancelled, 0x55 error - the pump writes 0x0F
      * also for a fully delivered bolus, so "completed" is never taken from it.
      */
     data class BolusDeliveredDetails(

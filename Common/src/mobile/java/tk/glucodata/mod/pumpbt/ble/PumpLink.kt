@@ -1684,7 +1684,7 @@ internal class PumpLink(
 
     /**
      * The running history operation ended without a usable answer ([ending] for a page or "last record"). "First
-     * record" only leaves the oldest record unknown: "last record" still follows (its support on the 740G is not
+     * record" only leaves the oldest record unknown: "last record" still follows (its support on the pump is not
      * verified, the history must not depend on it).
      */
     private fun historyOpFailed(op: LinkOp, ending: HistoryEnding) {
