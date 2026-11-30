@@ -3,8 +3,8 @@
 // core/MiniMedKitKotlin/src/main/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicy.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package name; English reasons; CGM RACP and CGM subscriptions removed (the trial does
 // not read the Medtronic sensor); IDD Features readable; DevModeGuard removed; the pump's NOS port readable and
-// subscribable (build 25) and two exact NOS writes allowed - link parameters and "terminate connection" (link probe,
-// builds 24-25).
+// subscribable (build 25) and one exact NOS write allowed - link parameters (link probe, builds 24-26; "terminate
+// connection" allowed in builds 24-25, blocked again since build 26).
 //
 // Read only. Every GATT write towards the pump has to pass this policy. It is an allowlist:
 // anything that is not listed here explicitly is blocked. Writes are checked on the
@@ -62,19 +62,16 @@ object ReadOnlyPolicy {
     private const val NOS_SIZE = 9
 
     /**
-     * The pump's NOS port (link probe, build 24). These writes change the radio link only - never therapy, settings or
-     * history: "Observation Mode" (0x01) with link parameters a Bluetooth link can have (intervals from 6 up to 4000,
+     * The pump's NOS port (link probe, builds 24-26). This write changes the radio link only - never therapy, settings
+     * or history: "Observation Mode" (0x01) with link parameters a Bluetooth link can have (intervals from 6 up to 4000,
      * the smaller first, latency at most 10, a timeout from 10 up to 32000 - limits that hold in Bluetooth units and in
-     * milliseconds alike), and "Terminate Connection" (0x03) with all other
-     * fields zero - the pump ends the link and comes back as after a signal loss. Active Mode (0x00), Get Effective MTU
-     * (0x04), other lengths and anything else stay blocked.
+     * milliseconds alike). Active Mode (0x00), Terminate Connection (0x03, allowed in builds 24-25 only), Get Effective
+     * MTU (0x04), other lengths and anything else stay blocked.
      */
     private fun checkNos(p: ByteArray): PolicyDecision {
         if (p.size != NOS_SIZE) return PolicyDecision.Blocked("NOS: unexpected length ${p.size}")
         fun u16(i: Int) = p.u8(i) or (p.u8(i + 1) shl 8)
         return when (p.u8(0)) {
-            0x03 -> if ((1 until NOS_SIZE).all { p.u8(it) == 0 }) PolicyDecision.Allowed("NOS: terminate connection (link probe)")
-            else PolicyDecision.Blocked("NOS: terminate connection with fields ${p.toHex()}")
             0x01 -> {
                 val min = u16(1)
                 val max = u16(3)
@@ -89,15 +86,6 @@ object ReadOnlyPolicy {
             else -> PolicyDecision.Blocked("NOS: opcode 0x%02x not allowed".format(p.u8(0)))
         }
     }
-
-    /**
-     * The only write allowed before the pump's serial number was read on the link: NOS "terminate connection" (link
-     * probe, build 24: asked during the pump's walk through the phone's database, before encryption). It only ends the
-     * link; without a session there is nothing to encrypt it with.
-     */
-    fun mayWriteBeforeSerial(request: WriteRequest): Boolean =
-        request.service == nosService && request.characteristic == nosPort &&
-            request.plaintext.size == NOS_SIZE && request.plaintext.u8(0) == 0x03 && check(request).isAllowed
 
     /** Decides whether a write may be sent. Unknown characteristics or opcodes are always blocked. */
     fun check(request: WriteRequest): PolicyDecision {
@@ -130,7 +118,7 @@ object ReadOnlyPolicy {
                 else PolicyDecision.Blocked("IDD SRCP: opcode 0x%04x not allowed".format(opcode))
             }
 
-            // NOS port: only the two link writes of checkNos (link probe, build 24).
+            // NOS port: only the link-parameter write of checkNos (link probe, builds 24-26).
             s == nosService && c == nosPort -> checkNos(p)
 
             // Includes the CGM RACP, IDD Command Control Point (bolus, basal, suspend, settings, …),

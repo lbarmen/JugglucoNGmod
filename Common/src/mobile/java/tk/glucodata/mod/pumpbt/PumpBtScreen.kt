@@ -65,8 +65,6 @@ import kotlinx.coroutines.flow.StateFlow
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.PumpNow
-import tk.glucodata.mod.pumpbt.ble.PumpProbe
-import tk.glucodata.mod.pumpbt.ble.PumpProbeSwitches
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.IconTile
@@ -125,8 +123,8 @@ internal class PumpBtScreenActions(
     val onAcceptFront: () -> Unit,
     /** The phone's Bluetooth settings (turn Bluetooth off and on). */
     val onBluetoothSettings: () -> Unit,
-    /** A switch of the link probe in the diagnostics (builds 24-25); the default keeps places that build the class unchanged. */
-    val onProbe: (PumpProbe, Boolean) -> Unit = { _, _ -> },
+    /** The link probe's one switch in the diagnostics (builds 24-26); the default keeps places that build the class unchanged. */
+    val onProbeEarlyClient: (Boolean) -> Unit = { },
 )
 
 /**
@@ -775,45 +773,24 @@ private fun DiagnosticsSection(
     }
     ValuesSection(source.link.values)
     // the probe's switches write the link state too: not before the warnings
-    if (step != PumpBtWizardStep.WARNINGS) ProbeSection(source.probe, actions)
+    if (step != PumpBtWizardStep.WARNINGS) ProbeSection(source.probeEarlyClient, actions)
     // the journal's switch, Share and Clear write the link state: not before the warnings (critic G2, N-2)
     if (step != PumpBtWizardStep.WARNINGS) JournalSection(journal, source, actions)
 }
 
-/** The link probe (builds 24-25, "the phone forgets the pump"): five switches, all off by default; the journal tells the rest. */
+/**
+ * The link probe (builds 24-26, "the phone forgets the pump"): the hint tells that the long signal-loss timeout is asked
+ * always; one switch, off by default (the signal level during the pump's walk); the journal tells the rest.
+ */
 @Composable
-private fun ProbeSection(p: PumpProbeSwitches, actions: PumpBtScreenActions) {
+private fun ProbeSection(earlyClient: Boolean, actions: PumpBtScreenActions) {
     SectionLabel(stringResource(R.string.mod_pumpbt_section_probe))
     BtHint(stringResource(R.string.mod_pumpbt_probe_hint))
     SettingsSwitchItem(
-        title = stringResource(R.string.mod_pumpbt_probe_timeout),
-        subtitle = stringResource(R.string.mod_pumpbt_probe_timeout_hint),
-        checked = p.longTimeout,
-        onCheckedChange = { actions.onProbe(PumpProbe.LONG_TIMEOUT, it) },
-    )
-    SettingsSwitchItem(
-        title = stringResource(R.string.mod_pumpbt_probe_drop),
-        subtitle = stringResource(R.string.mod_pumpbt_probe_drop_hint),
-        checked = p.dropOnce,
-        onCheckedChange = { actions.onProbe(PumpProbe.DROP_ONCE, it) },
-    )
-    SettingsSwitchItem(
-        title = stringResource(R.string.mod_pumpbt_probe_rescue),
-        subtitle = stringResource(R.string.mod_pumpbt_probe_rescue_hint),
-        checked = p.rescue,
-        onCheckedChange = { actions.onProbe(PumpProbe.RESCUE, it) },
-    )
-    SettingsSwitchItem(
-        title = stringResource(R.string.mod_pumpbt_probe_coded),
-        subtitle = stringResource(R.string.mod_pumpbt_probe_coded_hint),
-        checked = p.codedPhy,
-        onCheckedChange = { actions.onProbe(PumpProbe.CODED_PHY, it) },
-    )
-    SettingsSwitchItem(
         title = stringResource(R.string.mod_pumpbt_probe_early),
         subtitle = stringResource(R.string.mod_pumpbt_probe_early_hint),
-        checked = p.earlyClient,
-        onCheckedChange = { actions.onProbe(PumpProbe.EARLY_CLIENT, it) },
+        checked = earlyClient,
+        onCheckedChange = actions.onProbeEarlyClient,
     )
 }
 

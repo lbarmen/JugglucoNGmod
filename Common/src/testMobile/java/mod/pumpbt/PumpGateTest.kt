@@ -98,19 +98,16 @@ class PumpGateTest {
     private val terminate = hex("030000000000000000")
     private val observation = hex("01640064000000d007")
 
-    /** Link probe (build 24): NOS terminate is the one write before the serial number, in plaintext. */
+    /** Build 26: NOS terminate never goes - neither before the serial number nor after it. */
     @Test
-    fun nosTerminateBeforeTheSerialNumber() {
-        assertTrue(gate.writeBeforeSerial(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, terminate))
-        assertEquals(listOf("write $nos"), outlet.sent)
-        assertArrayEquals(terminate, outlet.payloads.single())
-        assertTrue(journal.last(), journal.last().startsWith("ALLOWED"))
-
-        // observation mode is no write before the serial number
-        val before = journal.size
-        assertFalse(gate.writeBeforeSerial(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, observation))
-        assertEquals(1, outlet.sent.size)
-        assertTrue(journal.drop(before).any { it.startsWith("BLOCKED") })
+    fun nosTerminateNeverGoes() {
+        blocked(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, terminate)
+        gate.serialVerified = true
+        gate.crypt = SeqCrypt(ByteArray(16), ByteArray(8), 1)
+        blocked(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, terminate)
+        gate.nosEncrypted = true
+        blocked(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, terminate)
+        assertTrue(outlet.payloads.isEmpty())
     }
 
     /** Link probe (build 25): the NOS port's subscription goes before the serial number, like every listed one. */

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
-import tk.glucodata.mod.pumpbt.ble.PumpProbeSwitches
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -26,7 +25,7 @@ internal enum class PumpBtNameVariant {
  * JugglucoNGmod, pump over Bluetooth: the small state of the link kept between runs - the 6 digits of the advertised
  * name (the pump knows the phone by them: new digits mean a new pairing), the name variant, "paired once", the pump's
  * address, the accepted warnings of the pairing wizard, the phone's own Bluetooth name while variant B has changed it, the reference time of the window's history
- * lines, the detailed journal switch (off by default), the link probe's switches (builds 24-25, off by default) and what
+ * lines, the detailed journal switch (off by default), the link probe's switch (builds 24-26, off by default) and what
  * the source's notifications already told ([PumpBtAlertMemory]). No key material, no session, no history: the history memory and its number are
  * [PumpBtHistoryStore]'s.
  *
@@ -92,42 +91,13 @@ internal class PumpBtStore internal constructor(private val file: File, private 
         get() = synchronized(lock) { values.optBoolean(K_VERBOSE, false) }
         set(v) = synchronized(lock) { put(K_VERBOSE, v) }
 
-    /** Link probe (build 24): ask the pump's NOS port for a long signal-loss timeout after every handshake; off by default. */
-    var probeLongTimeout: Boolean
-        get() = synchronized(lock) { values.optBoolean(K_PROBE_TIMEOUT, false) }
-        set(v) = synchronized(lock) { put(K_PROBE_TIMEOUT, v) }
-
-    /** Link probe (build 24): once, ask the returning pump to end the link before encryption; the link clears it at the try. */
-    var probeDropOnce: Boolean
-        get() = synchronized(lock) { values.optBoolean(K_PROBE_DROP, false) }
-        set(v) = synchronized(lock) { put(K_PROBE_DROP, v) }
-
-    /** Link probe (build 24): our GATT client on the pump's link during its walk (signal level, one fast-interval request); off by default. */
+    /**
+     * Link probe (build 24): our GATT client on the pump's link during its walk (signal level, one fast-interval request);
+     * off by default. Since build 26 the probe's only switch (the keys of the removed ones may stay in old files, unread).
+     */
     var probeEarlyClient: Boolean
         get() = synchronized(lock) { values.optBoolean(K_PROBE_EARLY, false) }
         set(v) = synchronized(lock) { put(K_PROBE_EARLY, v) }
-
-    /** Link probe (build 25): no encryption 24 s after the pump connected - ask it to end the link (NOS); off by default. */
-    var probeRescue: Boolean
-        get() = synchronized(lock) { values.optBoolean(K_PROBE_RESCUE, false) }
-        set(v) = synchronized(lock) { put(K_PROBE_RESCUE, v) }
-
-    /** Link probe (build 25): ask the long-range PHY (LE Coded) at every return of the pump; off by default. */
-    var probeCodedPhy: Boolean
-        get() = synchronized(lock) { values.optBoolean(K_PROBE_CODED, false) }
-        set(v) = synchronized(lock) { put(K_PROBE_CODED, v) }
-
-    /** The probe switches read together. */
-    val probeSwitches: PumpProbeSwitches
-        get() = synchronized(lock) {
-            PumpProbeSwitches(
-                longTimeout = values.optBoolean(K_PROBE_TIMEOUT, false),
-                dropOnce = values.optBoolean(K_PROBE_DROP, false),
-                earlyClient = values.optBoolean(K_PROBE_EARLY, false),
-                rescue = values.optBoolean(K_PROBE_RESCUE, false),
-                codedPhy = values.optBoolean(K_PROBE_CODED, false),
-            )
-        }
 
     /** The link journal file holds detailed lines: set with the detailed journal, cleared when the file is emptied or made anew. */
     var journalHasDetail: Boolean
@@ -315,11 +285,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
         const val K_JOURNAL_DETAIL = "journal_has_detail"
         const val K_WARNINGS = "warnings_accepted"
         const val K_FOREIGN_APP_TOLD = "foreign_app_told"
-        const val K_PROBE_TIMEOUT = "probe_nos_timeout"
-        const val K_PROBE_DROP = "probe_nos_drop_once"
         const val K_PROBE_EARLY = "probe_early_client"
-        const val K_PROBE_RESCUE = "probe_nos_rescue"
-        const val K_PROBE_CODED = "probe_coded_phy"
 
         /** In the old preferences: their values were moved to the file. */
         const val K_MOVED = "moved_to_file"

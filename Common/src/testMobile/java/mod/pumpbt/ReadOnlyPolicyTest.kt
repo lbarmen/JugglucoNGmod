@@ -3,7 +3,7 @@
 // core/MiniMedKitKotlin/src/test/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicyTest.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package; JUnit asserts instead of kotlin.test; CGM RACP and CGM subscriptions are now
 // blocked; IDD Features readable; DevModeGuard test removed; more blocked cases (Reset Status, Delete, Abort, wrong
-// length, unknown characteristic); the NOS port of the link probe (builds 24-25).
+// length, unknown characteristic); the NOS port of the link probe (builds 24-26).
 package mod.pumpbt
 
 import org.junit.Assert.assertFalse
@@ -85,12 +85,13 @@ class ReadOnlyPolicyTest {
         assertFalse(ReadOnlyPolicy.maySubscribe(PumpUuid.IDD_COMMAND_DATA))
     }
 
-    /** Link probe (builds 24-25): the pump's NOS port - readable, subscribable, two exact link writes, nothing else. */
+    /** Link probe (builds 24-26): the pump's NOS port - readable, subscribable, one exact link write, nothing else. */
     @Test
-    fun nosPortOnlyTheTwoLinkWrites() {
-        // observation mode in Bluetooth units: 125 ms, latency 0, 20 s; terminate connection
+    fun nosPortOnlyTheLinkParameterWrite() {
+        // observation mode in Bluetooth units: 125 ms, latency 0, 20 s
         assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d007"))
-        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "030000000000000000"))
+        // build 26: terminate connection is blocked again (allowed in builds 24-25)
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "030000000000000000"))
         // active mode, Get Effective MTU, terminate with a field set
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "00640064000000d007"))
         assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "040000000000000000"))
@@ -111,13 +112,6 @@ class ReadOnlyPolicyTest {
         // the NOS port in another service inherits nothing
         assertFalse(allowed(PumpUuid.IDD_SERVICE, PumpUuid.NOS_PORT, "030000000000000000"))
         assertFalse(allowed(PumpUuid.IDD_SERVICE, PumpUuid.NOS_PORT, "01640064000000d007"))
-
-        // before the serial number only terminate connection
-        assertTrue(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, hex("030000000000000000"))))
-        assertFalse(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, hex("01640064000000d007"))))
-        assertFalse(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, hex("030000000000000100"))))
-        assertFalse(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.IDD_SERVICE, PumpUuid.NOS_PORT, hex("030000000000000000"))))
-        assertFalse(ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(PumpUuid.IDD_SERVICE, PumpUuid.RECORD_ACCESS_CP, hex("33690f"))))
 
         assertTrue(ReadOnlyPolicy.mayRead(PumpUuid.NOS_PORT))
         // build 25: its answers come as notifications

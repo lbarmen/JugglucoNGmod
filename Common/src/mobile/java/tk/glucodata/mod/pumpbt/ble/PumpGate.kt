@@ -3,9 +3,9 @@
 // apps/android/app/src/main/java/de/sgitaize/openminipump/ble/PumpLink.kt (guardedRead, guardedSubscribe,
 // guardedWrite, ENCRYPTED), by Simon Gutjahr.
 // Modified for JugglucoNGmod: moved out of the link into a class of its own with an outlet interface (testable without
-// Android); English journal lines with the gate's decision (ALLOWED / BLOCKED); no session storage; the NOS writes of
-// the link probe (build 24): "terminate connection" as the only write before the serial number, NOS encrypted only
-// when the pump's own answer was.
+// Android); English journal lines with the gate's decision (ALLOWED / BLOCKED); no session storage; the NOS write of
+// the link probe (builds 24-26): after the serial number like every write, encrypted only when the pump's own answer
+// was.
 package tk.glucodata.mod.pumpbt.ble
 
 import tk.glucodata.mod.pumpbt.core.PolicyDecision
@@ -28,10 +28,10 @@ internal interface PumpOutlet {
 /**
  * JugglucoNGmod, pump over Bluetooth (trial): the one gate towards the pump - read only. Every characteristic write
  * passes [ReadOnlyPolicy.check] on the plaintext (only "Get …" Status Reader requests, the RACP "Report Stored
- * Records" / "Report Number of Stored Records" and, for the link probe, two NOS link writes), every subscription (CCCD
- * write) [ReadOnlyPolicy.maySubscribe], every read [ReadOnlyPolicy.mayRead]; no write before the pump's serial number
- * was read, except NOS "terminate connection" ([writeBeforeSerial]). Anything else is not sent and the journal gets a
- * `BLOCKED …` line; what passes gets `ALLOWED …`. Encryption happens here, after the check.
+ * Records" / "Report Number of Stored Records" and, for the link probe, the NOS link-parameter write), every
+ * subscription (CCCD write) [ReadOnlyPolicy.maySubscribe], every read [ReadOnlyPolicy.mayRead]; no write before the
+ * pump's serial number was read. Anything else is not sent and the journal gets a `BLOCKED …` line; what passes gets
+ * `ALLOWED …`. Encryption happens here, after the check.
  */
 internal class PumpGate(private val outlet: PumpOutlet, private val log: (String) -> Unit) {
 
@@ -93,22 +93,6 @@ internal class PumpGate(private val outlet: PumpOutlet, private val log: (String
         }
         log("ALLOWED ${(decision as PolicyDecision.Allowed).reason}: ${plaintext.toHex()}")
         val queued = outlet.write(service, c, payload)
-        if (!queued) log("write to $c not queued")
-        return queued
-    }
-
-    /**
-     * Link probe (build 24): the one write allowed before the pump's serial number was read -
-     * [ReadOnlyPolicy.mayWriteBeforeSerial] (NOS "terminate connection"), in plaintext: there is no session yet.
-     */
-    fun writeBeforeSerial(service: String, characteristic: String, plaintext: ByteArray): Boolean {
-        val c = PumpUuid.normalize(characteristic)
-        if (!ReadOnlyPolicy.mayWriteBeforeSerial(WriteRequest(service, c, plaintext))) {
-            log("BLOCKED write to $c ${plaintext.toHex()} before the serial number: only NOS terminate connection may go")
-            return false
-        }
-        log("ALLOWED NOS: terminate connection before the serial number (link probe): ${plaintext.toHex()}")
-        val queued = outlet.write(service, c, plaintext)
         if (!queued) log("write to $c not queued")
         return queued
     }
