@@ -48,12 +48,17 @@
 
     <!-- Our watch face (part 3b): its name in the watch face list (upstream's face is "JugglucoNGmod classic" in our app: Common/src/wearMod/res/values/strings.xml) -->
     <string name="mod_watch_face_name" translatable="false">JugglucoNGmod</string>
-    <!-- The face's one setting: how many hours the graph shows -->
+    <!-- The face's settings window: its name in the watch's app list (until 2026-11-29 "Graph hours") -->
+    <string name="mod_watch_face_settings">Watch face</string>
+    <!-- The face's first setting: how many hours the graph shows -->
     <string name="mod_watch_face_graph_setting">Graph hours</string>
     <string name="mod_watch_face_graph_setting_description">How many hours the glucose graph shows</string>
     <string name="mod_watch_face_graph_1">1 hour</string>
     <string name="mod_watch_face_graph_3">3 hours</string>
     <string name="mod_watch_face_graph_6">6 hours</string>
+    <!-- The face's second setting (2026-11-29): how bright the face stays in the dim (always-on) mode, 70-100 % -->
+    <string name="mod_watch_face_ambient_setting">Dim screen brightness</string>
+    <string name="mod_watch_face_ambient_setting_description">How bright the face stays while the watch screen is dimmed</string>
 
     <!-- Heart rate and steps page (part 4b): its name in the watch's app list and its title -->
     <string name="mod_watch_health_label">JugglucoNGmod — health</string>

@@ -6,13 +6,14 @@ import java.util.Locale
  * JugglucoNGmod, watch block (part 3b, part 7a): colours and line weights of the face, pure values.
  *
  * The background is always black (the screen stays on, AMOLED); the graph has no frame and no band (part 7a). The dim
- * (ambient) mode keeps the same picture: every colour dimmer by [AMBIENT_DIM], thinner lines, smaller dots; the number
+ * (ambient) mode keeps the same picture: every colour dimmer by [ambientShare], thinner lines, smaller dots; the number
  * in regular weight (part 7c, critic 7, S2: the largest lit area of an always-on AMOLED screen; the picture also moves
  * a little every minute). Part 7l, the owner: the dim mode is what he glances at all day, so it shows all the normal
  * mode shows - the forecast and the graph's hour and range labels too, dimmed. Part 7j, the owner on the watch: "too
- * dim, nothing visible" (it was 0.6 for all, 0.45 for the number) - now near the xDrip face: the number and the arrow at
- * [AMBIENT_VALUE_DIM] / [AMBIENT_ARROW_DIM], the rest at [AMBIENT_DIM]. Part 7l, the owner: the arrow and the change
- * changed colour too often (by the 30-minute projection) - now they take the number's range colour.
+ * dim, nothing visible" (it was 0.6 for all, 0.45 for the number; then 0.95 for the number and the arrow, 0.85 for the
+ * rest). 29.11.2026, the owner: one share for the whole dim picture, chosen on the watch - [AMBIENT_PERCENTS],
+ * [DEFAULT_AMBIENT_PERCENT] until a choice is made ([FaceSettings.ambientPercent]). Part 7l, the owner: the arrow and the
+ * change changed colour too often (by the 30-minute projection) - now they take the number's range colour.
  * Widths and radii are shares of the screen's diameter; [arrowStroke] is a share of the arrow's size.
  */
 data class FaceStyle(
@@ -55,21 +56,21 @@ data class FaceStyle(
     val iobStale: Int = IOB_STALE,
     /** The age while not red in the three rows with the active insulin (20.11: paler than the change above it). */
     val agePale: Int = AGE_PALE,
+    /** How much of each colour channel the dim mode keeps, 0..1 (1 in the normal mode; 29.11: the owner's choice). */
+    val ambientShare: Float = 1f,
 ) {
     /** The colour of the active insulin row by its [state]. */
     fun iobColor(state: FaceValues.IobState?): Int =
         if (state == FaceValues.IobState.FRESH) iobFresh else iobStale
 
-    /** The value's own range colour, dimmed in ambient more than the rest (part 7c); [neutral] without one. */
-    fun valueColor(rangeColor: Int?): Int =
-        rangeColor?.let { if (ambient) dim(it, AMBIENT_VALUE_DIM) else it } ?: neutral
+    /** The value's own range colour, dimmed in ambient as the rest (29.11: one share); [neutral] without one. */
+    fun valueColor(rangeColor: Int?): Int = rangeColor?.let { tone(it) } ?: neutral
 
     /**
      * The arrow's and the change's colour: the number's range colour (part 7l), [neutral] without one; in ambient
-     * dimmed less than the rest, by [AMBIENT_ARROW_DIM] (part 7e: a dark red arrow sank into the black).
+     * dimmed as the rest (29.11: one share for the whole picture, the owner's choice of it).
      */
-    fun arrowColor(rangeColor: Int?): Int =
-        rangeColor?.let { if (ambient) dim(it, AMBIENT_ARROW_DIM) else it } ?: neutral
+    fun arrowColor(rangeColor: Int?): Int = rangeColor?.let { tone(it) } ?: neutral
 
     /** A battery's colour by its percent: red when low, yellow under half, else grey (part 7c). */
     fun batteryColor(percent: Int): Int = when {
@@ -81,19 +82,23 @@ data class FaceStyle(
     /** A graph point's range colour, dimmed in ambient. */
     fun traceColor(rangeColor: Int): Int = tone(rangeColor)
 
-    private fun tone(color: Int): Int = if (ambient) dim(color, AMBIENT_DIM) else color
+    private fun tone(color: Int): Int = if (ambient) dim(color, ambientShare) else color
 
     companion object {
         const val BLACK = 0xFF000000.toInt()
 
-        /** How much of each colour channel the ambient mode keeps (part 7j: 0.85, was 0.6). */
-        const val AMBIENT_DIM = 0.85f
+        /**
+         * The dim mode's brightness choices, in percent of the normal colours (29.11.2026, the owner: "100 % or 70 %",
+         * one setting for all). 100 - the normal colours, the lines still thinner and the number regular.
+         */
+        val AMBIENT_PERCENTS: List<Int> = listOf(70, 80, 90, 100)
 
-        /** How much of the number's colour the ambient mode keeps (part 7j: 0.95, was 0.45 - too dim on the watch). */
-        const val AMBIENT_VALUE_DIM = 0.95f
+        /** Until the owner chooses: between the old 0.95 of the number and 0.85 of the rest. */
+        const val DEFAULT_AMBIENT_PERCENT = 90
 
-        /** How much of the arrow's colour the ambient mode keeps (part 7j: as the number; part 7e: lighter than the dots). */
-        const val AMBIENT_ARROW_DIM = 0.95f
+        /** [percent] when it is one of [AMBIENT_PERCENTS], else [DEFAULT_AMBIENT_PERCENT]. */
+        fun sanitizeAmbientPercent(percent: Int): Int =
+            if (percent in AMBIENT_PERCENTS) percent else DEFAULT_AMBIENT_PERCENT
 
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val GREY = 0xFFB4B4B4.toInt()
@@ -120,21 +125,31 @@ data class FaceStyle(
             dotRadius = 0.0095f, rangeLineWidth = 0.004f, arrowStroke = 0.12f,
         )
 
-        private val AMBIENT = FaceStyle(
-            ambient = true, background = BLACK, time = dim(WHITE, AMBIENT_DIM), secondary = dim(GREY, AMBIENT_DIM),
-            age = dim(GREY, AMBIENT_DIM), ageAlarm = dim(RED, AMBIENT_DIM), neutral = dim(NEUTRAL, AMBIENT_DIM),
-            rangeLine = dim(RANGE_LINE, AMBIENT_DIM), mark = dim(ORANGE, AMBIENT_DIM),
-            // part 7l: thinner than in the normal mode, yet the dots, lines and forecast readable at a glance
-            dotRadius = 0.0075f, rangeLineWidth = 0.003f, arrowStroke = 0.07f,
-            hourLine = dim(HOUR_LINE, AMBIENT_DIM), hourLineWidth = 0.002f, hourLabel = dim(HOUR_LABEL, AMBIENT_DIM),
-            forecast = dim(FORECAST, AMBIENT_DIM), forecastWidth = 0.0045f,
-            battery = dim(GREY, AMBIENT_DIM), batteryLow = dim(RED, AMBIENT_DIM), batteryWarn = dim(AMBER, AMBIENT_DIM),
-            valueBold = false,
-            iobFresh = dim(IOB_FRESH, AMBIENT_DIM), iobStale = dim(IOB_STALE, AMBIENT_DIM),
-            agePale = dim(AGE_PALE, AMBIENT_DIM),
-        )
+        /** The dim style with every colour at [percent] of the normal one. */
+        private fun ambientStyle(percent: Int): FaceStyle {
+            val s = percent / 100f
+            return FaceStyle(
+                ambient = true, background = BLACK, time = dim(WHITE, s), secondary = dim(GREY, s),
+                age = dim(GREY, s), ageAlarm = dim(RED, s), neutral = dim(NEUTRAL, s),
+                rangeLine = dim(RANGE_LINE, s), mark = dim(ORANGE, s),
+                // part 7l: thinner than in the normal mode, yet the dots, lines and forecast readable at a glance
+                dotRadius = 0.0075f, rangeLineWidth = 0.003f, arrowStroke = 0.07f,
+                hourLine = dim(HOUR_LINE, s), hourLineWidth = 0.002f, hourLabel = dim(HOUR_LABEL, s),
+                forecast = dim(FORECAST, s), forecastWidth = 0.0045f,
+                battery = dim(GREY, s), batteryLow = dim(RED, s), batteryWarn = dim(AMBER, s),
+                valueBold = false,
+                iobFresh = dim(IOB_FRESH, s), iobStale = dim(IOB_STALE, s),
+                agePale = dim(AGE_PALE, s),
+                ambientShare = s,
+            )
+        }
 
-        fun of(ambient: Boolean): FaceStyle = if (ambient) AMBIENT else NORMAL
+        /** One dim style for each choice, made once (a frame only picks one). */
+        private val AMBIENT: Map<Int, FaceStyle> = AMBIENT_PERCENTS.associateWith { ambientStyle(it) }
+
+        /** The normal style, or the dim one at [ambientPercent] (anything not in [AMBIENT_PERCENTS] as the default). */
+        fun of(ambient: Boolean, ambientPercent: Int = DEFAULT_AMBIENT_PERCENT): FaceStyle =
+            if (ambient) AMBIENT.getValue(sanitizeAmbientPercent(ambientPercent)) else NORMAL
 
         /** [color] with each of red, green and blue scaled by [factor] (0..1); alpha kept. */
         fun dim(color: Int, factor: Float): Int {

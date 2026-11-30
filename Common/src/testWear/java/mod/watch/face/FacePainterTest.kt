@@ -119,12 +119,14 @@ class FacePainterTest {
         name: String? = null,
         px: Int = size,
         offset: Pair<Float, Float> = 0f to 0f,
+        ambientPercent: Int = FaceStyle.DEFAULT_AMBIENT_PERCENT,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val model = FaceModel.build(snapshot, zone, labels(), ambient)
         val limits = ModFaceSource.limits(true)
         FacePainter().draw(Canvas(bitmap), px, px, model, true, ambient, showData = true, trial = trial,
-            traceColor = { ModFaceSource.trafficColor(it, true, limits) }, offsetX = offset.first, offsetY = offset.second)
+            traceColor = { ModFaceSource.trafficColor(it, true, limits) }, offsetX = offset.first, offsetY = offset.second,
+            ambientPercent = ambientPercent)
         save(bitmap, name)
         return bitmap
     }
@@ -311,10 +313,11 @@ class FacePainterTest {
         assertEquals(0, count(ambient, layout.graph, forecastColor))
         assertTrue(count(ambient, layout.graph, dimForecast, rightFifth) > 10)
         assertEquals(count(ambient, layout.graph, dimForecast, rightFifth), count(ambient, layout.graph, dimForecast))
-        // the arrow and the change in the number's yellow, dimmed by AMBIENT_ARROW_DIM; nothing red (part 7l)
-        val dimYellow = FaceStyle.dim(yellow, FaceStyle.AMBIENT_ARROW_DIM)
+        // the arrow and the change in the number's yellow, dimmed as the rest (29.11: one share); nothing red (part 7l)
+        val share = FaceStyle.of(true).ambientShare
+        val dimYellow = FaceStyle.dim(yellow, share)
         assertTrue(count(ambient, layout.value, dimYellow, arrowX(highForecastDown(), layout, bold = false)) > 20)
-        assertEquals(0, count(ambient, layout.value, FaceStyle.dim(red, FaceStyle.AMBIENT_ARROW_DIM)))
+        assertEquals(0, count(ambient, layout.value, FaceStyle.dim(red, share)))
         // part 7l: the hour labels under the graph and the range labels at its left end, dimmed
         val dim = FaceStyle.of(true)
         assertEquals(0, count(ambient, layout.hours, FaceStyle.of(false).hourLabel!!))
@@ -324,6 +327,49 @@ class FacePainterTest {
         assertTrue(count(ambient, box, dim.secondary, box.left.toInt(), box.right.toInt()) > 10)
         // the date stays at the bottom
         assertTrue(lit(ambient, layout.status) > 20)
+    }
+
+    /** The sum of red, green and blue over the whole picture. */
+    private fun light(bitmap: Bitmap): Long {
+        var sum = 0L
+        for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+            val c = bitmap.getPixel(x, y)
+            sum += ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF)
+        }
+        return sum
+    }
+
+    @Test
+    fun theDimBrightnessChoiceLightsTheWholePictureByItsShare() {
+        // 29.11.2026, the owner: one setting for the whole dim picture, 70 / 80 / 90 / 100 %
+        val layout = FaceLayout.compute(size, size)
+        val pictures = FaceStyle.AMBIENT_PERCENTS.associateWith {
+            paint(highForecastDown(), ambient = true, name = "dim_$it", ambientPercent = it)
+        }
+        FaceStyle.AMBIENT_PERCENTS.zipWithNext().forEach { (lower, higher) ->
+            assertTrue("$lower < $higher", light(pictures.getValue(lower)) < light(pictures.getValue(higher)))
+        }
+        // the same picture at any share, only its brightness changes (a faint smoothed edge pixel may round to black)
+        val lit100 = lit(pictures.getValue(100))
+        FaceStyle.AMBIENT_PERCENTS.forEach {
+            val n = lit(pictures.getValue(it))
+            assertTrue("$it: $n of $lit100", n <= lit100 && n >= lit100 * 0.97f)
+        }
+        // the number and the arrow in the number's yellow at the chosen share
+        for (p in listOf(70, 100)) {
+            val bitmap = pictures.getValue(p)
+            val dimYellow = FaceStyle.dim(yellow, p / 100f)
+            assertTrue("$p", count(bitmap, layout.value, dimYellow, arrowX(highForecastDown(), layout, bold = false)) > 20)
+        }
+        // 100 %: the normal colours (the time white), still thinner and the number regular
+        assertTrue(count(pictures.getValue(100), layout.time, 0xFFFFFFFF.toInt()) > 50)
+        assertEquals(0, count(pictures.getValue(90), layout.time, 0xFFFFFFFF.toInt()))
+        val normal = paint(highForecastDown(), ambient = false)
+        assertTrue(lit(pictures.getValue(100), layout.value) < lit(normal, layout.value) * 0.9f)
+        // the default is 90 %, and a share nobody offers paints as the default
+        val unknown = paint(highForecastDown(), ambient = true, ambientPercent = 55)
+        assertEquals(light(pictures.getValue(FaceStyle.DEFAULT_AMBIENT_PERCENT)), light(unknown))
+        assertEquals(light(pictures.getValue(90)), light(paint(highForecastDown(), ambient = true)))
     }
 
     @Test
