@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="72" viewBox="0 0 300 72" role="img" aria-labelledby="title">
+  <title id="title">Download JugglucoNGmod for an Android phone</title>
+  <rect x="1" y="1" width="298" height="70" rx="14" fill="#c2410c" stroke="#ea580c" stroke-width="2"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="22" y="16" width="25" height="40" rx="5"/>
+    <path d="M31 22h7M34.5 29v13m-5-5 5 5 5-5M32.5 50h4"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" fill="#ffffff">
+    <text x="64" y="32" font-size="19" font-weight="600">Download for phone</text>
+    <text x="64" y="53" font-size="13" fill="#ffedd5">Android 8.0 or newer · APK</text>
+  </g>
+</svg>

@@ -16,6 +16,17 @@ It is not made by the author of JugglucoNG. Do not report problems of this build
 </p>
 <p align="center"><sub>Made-up values. Left: our watch face. Right: the "Pump" window on the phone.</sub></p>
 
+<!-- download-links:start (on each release: the tag and the two file names below, the version line) -->
+<p align="center">
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-11/JugglucoNGmod-1.3.3-11.apk"><img src="/mod/screenshots/download-phone.svg" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
+  &nbsp;
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-11/JugglucoNGmod-1.3.3-11-wear.apk"><img src="/mod/screenshots/download-watch.svg" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
+</p>
+<p align="center"><sub>Version 1.3.3-11 of 2026-11-24, based on JugglucoNG 1.3.3-Alpha ·
+<a href="https://github.com/lbarmen/JugglucoNGmod/releases/tag/mod-1.3.3-11">Release notes</a> ·
+<a href="https://github.com/lbarmen/JugglucoNGmod/releases">All releases</a> · how to install — below</sub></p>
+<!-- download-links:end -->
+
 ## What is different from JugglucoNG
 
 - **MiniMed 740G, 770G, 780G pump over Bluetooth**, in place of the MiniMed Mobile app: no cloud and no sign-in.
@@ -32,9 +43,8 @@ It is not made by the author of JugglucoNG. Do not report problems of this build
 
 All differences are in the table below; every change with its date is in [mod/CHANGES.md](/mod/CHANGES.md).
 
-## Download
-[The latest release](https://github.com/lbarmen/JugglucoNGmod/releases/latest): version 1.3.3-11 of 2026-11-24,
-based on JugglucoNG 1.3.3-Alpha.
+## Install
+The buttons above download the files of [the latest release](https://github.com/lbarmen/JugglucoNGmod/releases/latest).
 - Phone: `JugglucoNGmod-<version>.apk`. Open it on the phone and allow installing from that app. Later versions:
   Settings → "App updates" → "Check automatically"; nothing downloads or installs on its own.
 
