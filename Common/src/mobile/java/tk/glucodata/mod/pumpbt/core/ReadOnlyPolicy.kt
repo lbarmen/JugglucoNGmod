@@ -2,7 +2,9 @@
 // Based on iPump-mini (https://github.com/sgitaize/iPump-mini, commit 29aa932),
 // core/MiniMedKitKotlin/src/main/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicy.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package name; English reasons; CGM RACP and CGM subscriptions removed (the trial does
-// not read the Medtronic sensor); IDD Features readable; DevModeGuard removed.
+// not read the Medtronic sensor); IDD Features readable; DevModeGuard removed; the pump's NOS port readable and
+// subscribable (build 25) and one exact NOS write allowed - link parameters (link probe, builds 24-26; "terminate
+// connection" allowed in builds 24-25, blocked again since build 26).
 //
 // Read only. Every GATT write towards the pump has to pass this policy. It is an allowlist:
 // anything that is not listed here explicitly is blocked. Writes are checked on the
@@ -38,6 +40,8 @@ object ReadOnlyPolicy {
         PumpUuid.RECORD_ACCESS_CP,
         PumpUuid.IDD_STATUS_READER_CP, PumpUuid.IDD_STATUS_CHANGED,
         PumpUuid.GST_BATTERY_LEVEL, PumpUuid.BATTERY_LEVEL, PumpUuid.IDD_HISTORY_DATA,
+        // the pump's NOS port (link probe, build 25): its answers come as notifications - without them the pump refuses writes (253)
+        PumpUuid.NOS_PORT,
     ).map(PumpUuid::normalize).toSet()
 
     /** Characteristics we may read. */
@@ -45,12 +49,43 @@ object ReadOnlyPolicy {
         PumpUuid.IDD_STATUS, PumpUuid.IDD_STATUS_CHANGED, PumpUuid.IDD_FEATURES, PumpUuid.CGM_SESSION_START_TIME,
         PumpUuid.CGM_SESSION_RUN_TIME, PumpUuid.CGM_FEATURE, PumpUuid.SERIAL_NUMBER,
         PumpUuid.FIRMWARE_REVISION, PumpUuid.MODEL_NUMBER, PumpUuid.BATTERY_LEVEL,
-        PumpUuid.GST_BATTERY_LEVEL, PumpUuid.SENSOR_EXPIRATION,
+        PumpUuid.GST_BATTERY_LEVEL, PumpUuid.SENSOR_EXPIRATION, PumpUuid.NOS_PORT,
     ).map(PumpUuid::normalize).toSet()
 
     private val iddService = PumpUuid.normalize(PumpUuid.IDD_SERVICE)
     private val racp = PumpUuid.normalize(PumpUuid.RECORD_ACCESS_CP)
     private val srcp = PumpUuid.normalize(PumpUuid.IDD_STATUS_READER_CP)
+    private val nosService = PumpUuid.normalize(PumpUuid.NOS_SERVICE)
+    private val nosPort = PumpUuid.normalize(PumpUuid.NOS_PORT)
+
+    /** NOS write: opcode and four 16-bit fields (OpenMinimed nos-service.md). */
+    private const val NOS_SIZE = 9
+
+    /**
+     * The pump's NOS port (link probe, builds 24-26). This write changes the radio link only - never therapy, settings
+     * or history: "Observation Mode" (0x01) with link parameters a Bluetooth link can have (intervals from 6 up to 4000,
+     * the smaller first, latency at most 10, a timeout from 10 up to 32000 - limits that hold in Bluetooth units and in
+     * milliseconds alike). Active Mode (0x00), Terminate Connection (0x03, allowed in builds 24-25 only), Get Effective
+     * MTU (0x04), other lengths and anything else stay blocked.
+     */
+    private fun checkNos(p: ByteArray): PolicyDecision {
+        if (p.size != NOS_SIZE) return PolicyDecision.Blocked("NOS: unexpected length ${p.size}")
+        fun u16(i: Int) = p.u8(i) or (p.u8(i + 1) shl 8)
+        return when (p.u8(0)) {
+            0x01 -> {
+                val min = u16(1)
+                val max = u16(3)
+                val latency = u16(5)
+                val timeout = u16(7)
+                if (min >= 6 && max >= min && max <= 4000 && latency <= 10 && timeout >= 10 && timeout <= 32000) {
+                    PolicyDecision.Allowed("NOS: link parameters $min/$max/$latency/$timeout (link probe)")
+                } else {
+                    PolicyDecision.Blocked("NOS: link parameters out of range ${p.toHex()}")
+                }
+            }
+            else -> PolicyDecision.Blocked("NOS: opcode 0x%02x not allowed".format(p.u8(0)))
+        }
+    }
 
     /** Decides whether a write may be sent. Unknown characteristics or opcodes are always blocked. */
     fun check(request: WriteRequest): PolicyDecision {
@@ -83,9 +118,12 @@ object ReadOnlyPolicy {
                 else PolicyDecision.Blocked("IDD SRCP: opcode 0x%04x not allowed".format(opcode))
             }
 
+            // NOS port: only the link-parameter write of checkNos (link probe, builds 24-26).
+            s == nosService && c == nosPort -> checkNos(p)
+
             // Includes the CGM RACP, IDD Command Control Point (bolus, basal, suspend, settings, …),
             // CGM Specific Ops (calibration, session start/stop), session start time
-            // writes, History & Trace, NOS, SSE, certificate and firmware services, Current Time.
+            // writes, History & Trace, other NOS writes, SSE, certificate and firmware services, Current Time.
             else -> PolicyDecision.Blocked("writing ${request.characteristic} is not allowed")
         }
     }

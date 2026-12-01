@@ -111,6 +111,8 @@ internal data class PumpBtSourceState(
     val memoryLoadFailed: Boolean = false,
     /** Installed apps whose GATT server held the pump ([PumpLinkRules.KNOWN_HOLDERS], build 17). */
     val foreignApps: List<String> = emptyList(),
+    /** The link probe's switch in the diagnostics (builds 24-26): the early client, off by default. */
+    val probeEarlyClient: Boolean = false,
 )
 
 /**
@@ -256,7 +258,10 @@ internal object PumpBtSource {
         if (s.journalHasDetail && !s.verbose && !journalFile(c).exists()) s.journalHasDetail = false
         if (s.verbose) s.journalHasDetail = true
         _state.update {
-            it.copy(enabled = PumpSourceSwitch.bluetoothOn(c), sensorBluetooth = sensorBluetooth(), verbose = s.verbose, journalHasDetail = s.journalHasDetail)
+            it.copy(
+                enabled = PumpSourceSwitch.bluetoothOn(c), sensorBluetooth = sensorBluetooth(), verbose = s.verbose,
+                journalHasDetail = s.journalHasDetail, probeEarlyClient = s.probeEarlyClient,
+            )
         }
         watchBonds(c)
         checkForeignApps(c)
@@ -437,6 +442,15 @@ internal object PumpBtSource {
         _state.update { it.copy(verbose = on, journalHasDetail = s.journalHasDetail) }
     }
 
+    /** The link probe's switch (builds 24-26): the early client, off by default; the link reads it when it needs it. */
+    fun setProbeEarlyClient(context: Context, on: Boolean) {
+        val c = attach(context)
+        val s = store(c)
+        s.probeEarlyClient = on
+        journal("probe switch early client: " + if (on) "on" else "off")
+        _state.update { it.copy(probeEarlyClient = on) }
+    }
+
     /** The link journal file was emptied: no detailed lines in it any more (unless the detailed journal is on). */
     fun journalCleared(context: Context) {
         val c = attach(context)
@@ -572,7 +586,9 @@ internal object PumpBtSource {
      * Notifications of one cycle (plan B2a, point 4; critic of the joints 1, N-6, N-7); what was told is kept in
      * [PumpBtStore.alerts] (a file: survives a restart and a settings import): unknown record type and unparsed bolus or
      * meal record - once per type; "bolus result not received" - once per bolus; "pump and phone clocks differ" - at
-     * most once a day and again only after it was gone; the first catch-up card - when it is made.
+     * most once a day while it lasts (not taken away when a read finds none: the drift is measured from the hourly
+     * reference, so a real one shows only part of each hour - critic of build 26); the first catch-up card - when it is
+     * made.
      */
     private fun notify(c: Context, applied: CycleApplied, plan: CyclePlan, events: PumpEventsResult, nowMs: Long, zone: ZoneId) {
         val m = plan.memory

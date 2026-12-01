@@ -129,6 +129,48 @@ class PumpLinkFrontTest {
         assertEquals(listOf("com.omronhealthcare.omronconnect"), PumpLinkRules.KNOWN_HOLDERS)
     }
 
+    /** Build 24: with our services the first app services the 24 s line and the bond loss say "slow walk", not "another app". */
+    @Test
+    fun heldLinesWithOurServicesFirst() {
+        // without the flag the texts are those of build 17
+        assertEquals(
+            "the pump device-1234 has been connected 24 s without encrypting the link or asking our server anything: " +
+                "most likely it hangs on another app's Bluetooth server in front of ours - Android removes the bond at 30 s, " +
+                "an app cannot drop the link before that",
+            PumpLinkRules.heldLine("device-1234", 24),
+        )
+        assertEquals(PumpLinkRules.heldLine("device-1234", 24), PumpLinkRules.heldLine("device-1234", 24, ourFirst = false, handle = 134))
+        assertEquals(
+            "Android removed the bond of device-1234 right after it hung on another app's server: turn Bluetooth off and on, then pair again",
+            PumpLinkRules.heldBondLossLine("device-1234"),
+        )
+
+        val held = PumpLinkRules.heldLine("device-1234", 24, ourFirst = true, handle = 134)
+        assertTrue(held, held.startsWith("the pump device-1234 has been connected 24 s without"))
+        assertTrue(held, held.contains("first app services (SAKE at handle 134)"))
+        assertTrue(held, held.contains("slow or stuck"))
+        assertFalse(held, held.contains("another app's server in front of ours"))
+        assertFalse(held, held.contains("another app's Bluetooth server in front of ours"))
+        val lost = PumpLinkRules.heldBondLossLine("device-1234", ourFirst = true)
+        assertTrue(lost, lost.startsWith("Android removed the bond of device-1234"))
+        assertTrue(lost, lost.contains("our services were the first"))
+        assertFalse(lost, lost.contains("hung on another app's server"))
+        assertFalse(lost, lost.contains("turn Bluetooth off and on"))
+    }
+
+    /** Build 24: "our services first" only on Android 14+, where the first app handle is known. */
+    @Test
+    fun ourServicesFirstOnlyWhereItIsKnown() {
+        assertTrue(PumpLinkRules.ourServicesFirst(34, 134, null))
+        assertTrue(PumpLinkRules.ourServicesFirst(35, 120, null))
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 161, null))
+        // the person let the pump come with another app in front: not "first"
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 161, 161))
+        assertFalse(PumpLinkRules.ourServicesFirst(34, 0, null))
+        // Android 13 and older: not known
+        assertFalse(PumpLinkRules.ourServicesFirst(33, 40, null))
+    }
+
     private val front = PumpBtFront(sinceMs = 1_000, ourHandle = 161, firstAppHandle = 134)
     private val waiting = PumpBtLinkState(running = true, stage = PumpBtStage.WAITING, front = front)
 

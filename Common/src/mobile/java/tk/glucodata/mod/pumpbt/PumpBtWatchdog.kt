@@ -26,8 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal enum class WatchdogAction { NONE, ENSURE_ADVERTISING, READ_NOW, RECONNECT }
 
 /**
- * One watchdog round as the rules see it. [connectedSeenAtMs] - the watchdog's own mark, as the link does not tell since
- * when it is connected: the first round that saw the link connected after the last round that saw it not connected. A
+ * One watchdog round as the rules see it. [connectedSeenAtMs] - the watchdog's own mark, for a link that does not tell
+ * since when it is connected: the first round that saw the link connected after the last round that saw it not connected. A
  * gap between two pump sessions that no round saw (rounds every 5 min, a gap of about a minute) keeps the older mark;
  * accepted - the last read is usually fresher (critic B2c, N2). [remindedAtMs] - the last time the first catch-up card
  * was told (its notification or a reminder). [noAdvertSeenAtMs] - the previous round saw the link running, neither
@@ -73,8 +73,9 @@ internal data class WatchdogDecision(
  * does not run is started at once; a running link that neither is connected nor advertises is advertised again only
  * when the previous round saw the same - while it adds its services, waits for the advertisement to start or pauses to
  * recover, the flag is false for a moment (critic B2c, N1). The 7 and 15 min are counted only while the link is
- * connected, from the later of the last read and the round that first saw this connection - a read from the previous
- * session must not make a fresh handshake look stale. Times in the future (the phone's clock set back) count as now.
+ * connected, from the later of the last read and the start of this connection - the link's own time of it
+ * ([PumpLinkHealth.connectedAtMs]), else the round that first saw it - a read from the previous session must not make a
+ * fresh handshake look stale. Times in the future (the phone's clock set back) are not used (now, or the first sight).
  */
 internal object PumpBtWatchdogRules {
     const val TICK_MS = 5 * 60_000L
@@ -100,14 +101,17 @@ internal object PumpBtWatchdogRules {
                 WatchdogAction.NONE.also { noAdvert = now }
             }
             else -> {
-                val since = i.connectedSeenAtMs?.takeIf { it <= now } ?: now
+                val sight = i.connectedSeenAtMs?.takeIf { it <= now } ?: now
+                // the link's own time of the connection first: the first sight comes up to a round after it, so a
+                // reconnection was read only 10-15 min after its first read (journal 01.12: 09:21:41 → 09:35:57)
+                val since = h.connectedAtMs?.takeIf { it <= now } ?: sight
                 val lastRead = h.lastCycleAtMs?.takeIf { it <= now }
                 val quiet = now - maxOf(lastRead ?: Long.MIN_VALUE, since)
                 when {
                     // the link is dropped: the next connection is new
                     quiet >= RECONNECT_AFTER_MS -> WatchdogAction.RECONNECT.also { quietMs = quiet }
-                    quiet >= READ_AFTER_MS -> WatchdogAction.READ_NOW.also { seen = since; quietMs = quiet }
-                    else -> WatchdogAction.NONE.also { seen = since }
+                    quiet >= READ_AFTER_MS -> WatchdogAction.READ_NOW.also { seen = sight; quietMs = quiet }
+                    else -> WatchdogAction.NONE.also { seen = sight }
                 }
             }
         }

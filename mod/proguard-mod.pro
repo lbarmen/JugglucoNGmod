@@ -7,3 +7,11 @@
 # NoSuchMethodException: ComplicationDrawable.<init> [] on complication_*_style.xml.
 # mod/check-apk.py checks every class named in drawable XML of the wear sources against the wear dex.
 -keep class androidx.wear.watchface.complications.rendering.ComplicationDrawable { public <init>(); }
+
+# Link probe (build 24): BluetoothGattServerCallback#onConnectionUpdated is hidden (absent from the SDK stubs), so
+# PumpLink's server callback declares it without override and nothing calls it in the compiled code - the platform
+# binds it at runtime by name and descriptor. Without this rule R8 deletes it (upstream's proguard-rules.my keeps only
+# the client callback's). The declaration also carries @Keep.
+-keepclassmembers class * extends android.bluetooth.BluetoothGattServerCallback {
+    public void onConnectionUpdated(android.bluetooth.BluetoothDevice, int, int, int, int);
+}

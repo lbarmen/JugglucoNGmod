@@ -123,6 +123,8 @@ internal class PumpBtScreenActions(
     val onAcceptFront: () -> Unit,
     /** The phone's Bluetooth settings (turn Bluetooth off and on). */
     val onBluetoothSettings: () -> Unit,
+    /** The link probe's one switch in the diagnostics (builds 24-26); the default keeps places that build the class unchanged. */
+    val onProbeEarlyClient: (Boolean) -> Unit = { },
 )
 
 /**
@@ -557,14 +559,16 @@ internal fun turnOnHintText(hint: PumpBtTurnOnHint): String = when (hint) {
 
 /**
  * "The phone forgot the pump" (BOND_LOST, journal 14): what to do and the pairing button (not pressable during a
- * pairing). Build 17: first why it went (Android removed it after the pump hung on another app's server) or, while
- * another app's server lies in front, to turn Bluetooth off and on before pairing.
+ * pairing). Build 17: first why it went (Android removed it after the pump hung on another app's server; build 24: or,
+ * with our services the first ones, after the pump's check of the phone did not finish in 30 s) or, while another
+ * app's server lies in front, to turn Bluetooth off and on before pairing.
  */
 @Composable
 private fun BondLostCard(state: PumpBtUiState, source: PumpBtSourceState, controls: PumpBtControls, actions: PumpBtScreenActions, now: Long) {
     UrgentCard(stringResource(R.string.mod_pumpbt_bond_lost_title), top = false) {
         if (PumpBtWindow.heldBondLoss(source, now)) {
-            Text(firstSentenceBold(stringResource(R.string.mod_pumpbt_bond_lost_held)), style = MaterialTheme.typography.bodyMedium)
+            val why = if (source.link.heldBondLossOurFirst) R.string.mod_pumpbt_bond_lost_slow else R.string.mod_pumpbt_bond_lost_held
+            Text(firstSentenceBold(stringResource(why)), style = MaterialTheme.typography.bodyMedium)
         } else if (source.link.front != null) {
             Text(stringResource(R.string.mod_pumpbt_front_pairing), style = MaterialTheme.typography.bodyMedium)
         }
@@ -768,8 +772,26 @@ private fun DiagnosticsSection(
         KeyRows(state, actions)
     }
     ValuesSection(source.link.values)
+    // the probe's switches write the link state too: not before the warnings
+    if (step != PumpBtWizardStep.WARNINGS) ProbeSection(source.probeEarlyClient, actions)
     // the journal's switch, Share and Clear write the link state: not before the warnings (critic G2, N-2)
     if (step != PumpBtWizardStep.WARNINGS) JournalSection(journal, source, actions)
+}
+
+/**
+ * The link probe (builds 24-26, "the phone forgets the pump"): the hint tells that the long signal-loss timeout is asked
+ * always; one switch, off by default (the signal level during the pump's walk); the journal tells the rest.
+ */
+@Composable
+private fun ProbeSection(earlyClient: Boolean, actions: PumpBtScreenActions) {
+    SectionLabel(stringResource(R.string.mod_pumpbt_section_probe))
+    BtHint(stringResource(R.string.mod_pumpbt_probe_hint))
+    SettingsSwitchItem(
+        title = stringResource(R.string.mod_pumpbt_probe_early),
+        subtitle = stringResource(R.string.mod_pumpbt_probe_early_hint),
+        checked = earlyClient,
+        onCheckedChange = actions.onProbeEarlyClient,
+    )
 }
 
 @Composable

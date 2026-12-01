@@ -245,4 +245,11 @@
     <!-- units of a pump tile, after a big number -->
     <string name="mod_pumpbt_unit_units">U</string>
     <string name="mod_pumpbt_unit_units_per_hour">U/h</string>
+    <!-- link probe in the diagnostics (builds 24-26, "the phone forgets the pump"): the long timeout always, the signal level switch off by default -->
+    <string name="mod_pumpbt_section_probe">Link probe</string>
+    <string name="mod_pumpbt_probe_hint">For finding out why the phone forgets the pump. After every connection the app asks the pump to keep the link through up to 20 s without signal instead of 3 s (if it refuses, up to 10 s), so that there are fewer reconnections: each one risks the phone erasing the pairing. The app notices a real drop up to 20 s later. The pump\'s answers are in the journal. The switch below is off by default; the probe sends the pump only radio-link requests - it never changes doses or the pump\'s settings.</string>
+    <string name="mod_pumpbt_probe_early">Signal level while the pump checks the phone</string>
+    <string name="mod_pumpbt_probe_early_hint">While the pump goes through the phone\'s services (about 20 s): the signal level every 3 s and one request to exchange data more often.</string>
+    <!-- the bond lost with our services the first ones: no other app in the way (build 24) -->
+    <string name="mod_pumpbt_bond_lost_slow">The phone erased the pairing itself: the pump did not finish checking the phone within 30 seconds. It looks like a weak signal or a slow check; other apps\' services were not in its way (by our check).</string>
 </resources>

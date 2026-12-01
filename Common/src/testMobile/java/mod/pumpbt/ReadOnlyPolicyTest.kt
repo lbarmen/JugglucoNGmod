@@ -3,7 +3,7 @@
 // core/MiniMedKitKotlin/src/test/kotlin/de/sgitaize/minimedkit/ReadOnlyPolicyTest.kt, by Simon Gutjahr.
 // Modified for JugglucoNGmod: package; JUnit asserts instead of kotlin.test; CGM RACP and CGM subscriptions are now
 // blocked; IDD Features readable; DevModeGuard test removed; more blocked cases (Reset Status, Delete, Abort, wrong
-// length, unknown characteristic).
+// length, unknown characteristic); the NOS port of the link probe (builds 24-26).
 package mod.pumpbt
 
 import org.junit.Assert.assertFalse
@@ -83,5 +83,38 @@ class ReadOnlyPolicyTest {
         assertFalse(ReadOnlyPolicy.maySubscribe("00002aa7-0000-1000-8000-00805f9b34fb"))
         assertFalse(ReadOnlyPolicy.maySubscribe(PumpUuid.IDD_COMMAND_CP))
         assertFalse(ReadOnlyPolicy.maySubscribe(PumpUuid.IDD_COMMAND_DATA))
+    }
+
+    /** Link probe (builds 24-26): the pump's NOS port - readable, subscribable, one exact link write, nothing else. */
+    @Test
+    fun nosPortOnlyTheLinkParameterWrite() {
+        // observation mode in Bluetooth units: 125 ms, latency 0, 20 s
+        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d007"))
+        // build 26: terminate connection is blocked again (allowed in builds 24-25)
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "030000000000000000"))
+        // active mode, Get Effective MTU, terminate with a field set
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "00640064000000d007"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "040000000000000000"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "030000000000000100"))
+        // observation mode out of range: min 5, max < min, latency 11, timeout 9
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01050064000000d007"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640050000000d007"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000b00d007"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400640000000900"))
+        // upper limits: max interval 4000, timeout 32000 (the same in Bluetooth units and milliseconds)
+        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400a00f0000007d"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "016400a10f0000007d"))
+        assertTrue(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000007d"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000017d"))
+        // lengths 8 and 10
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d0"))
+        assertFalse(allowed(PumpUuid.NOS_SERVICE, PumpUuid.NOS_PORT, "01640064000000d00700"))
+        // the NOS port in another service inherits nothing
+        assertFalse(allowed(PumpUuid.IDD_SERVICE, PumpUuid.NOS_PORT, "030000000000000000"))
+        assertFalse(allowed(PumpUuid.IDD_SERVICE, PumpUuid.NOS_PORT, "01640064000000d007"))
+
+        assertTrue(ReadOnlyPolicy.mayRead(PumpUuid.NOS_PORT))
+        // build 25: its answers come as notifications
+        assertTrue(ReadOnlyPolicy.maySubscribe(PumpUuid.NOS_PORT))
     }
 }

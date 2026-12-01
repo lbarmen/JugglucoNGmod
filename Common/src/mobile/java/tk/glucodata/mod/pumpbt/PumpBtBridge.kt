@@ -104,8 +104,18 @@ internal object PumpBtBridge {
     /** A bolus running longer than its duration plus this - "result not received". */
     const val NO_RESULT_MS = 30 * 60_000L
 
-    /** The pump writes a reference time every hour: phone time minus the last one outside 0..this - clock drift. */
+    /**
+     * The pump writes a reference time every hour: phone time minus the last one outside -[DRIFT_AHEAD_MS]..this -
+     * clock drift.
+     */
     const val DRIFT_MAX_MS = 75 * 60_000L
+
+    /**
+     * How far the pump's clock may run ahead before it counts as drift. A reference read seconds after the pump wrote
+     * it lies in the phone's future by the pump's lead: with no margin a lead of seconds was told as drift (journal
+     * 01.12, read at most 31 s after the write). Leads over [FUTURE_MS] are told by FUTURE_EVENT as well.
+     */
+    const val DRIFT_AHEAD_MS = 5 * 60_000L
 
     /** Boundary: the latest `carelink:` row within this before the enable moment ... */
     const val BOUNDARY_LOOKBACK_MS = 10 * 24 * 3_600_000L
@@ -658,7 +668,7 @@ internal object PumpBtBridge {
         val ref = mem.reference
         if (firstReadComplete && ref != null) {
             val drift = nowMs - ref.time.atZone(zone).toInstant().toEpochMilli()
-            if (drift < 0 || drift > DRIFT_MAX_MS) warnings += PumpWarning.CLOCK_DRIFT
+            if (drift < -DRIFT_AHEAD_MS || drift > DRIFT_MAX_MS) warnings += PumpWarning.CLOCK_DRIFT
         }
         mem = mem.copy(
             counters = mem.counters.copy(

@@ -71,8 +71,16 @@ internal data class PumpBtLinkState(
     val values: PumpBtValues = PumpBtValues(),
     /** Another app's GATT server lies in front of ours - no advertisement for the paired pump (build 17); null - nothing in front. */
     val front: PumpBtFront? = null,
-    /** When Android last removed the pump's bond right after it hung on another app's server; phone clock; null - not since the start. */
+    /**
+     * When Android last removed the pump's bond right after the pump had been connected 24 s without encrypting
+     * (another app's server in front, or a slow walk); phone clock; null - not since the start.
+     */
     val heldBondLossAtMs: Long? = null,
+    /**
+     * That bond loss came with our services as the first app services (link probe, build 24): no other app stood in
+     * front - the pump's walk through the phone's services was slow or stuck.
+     */
+    val heldBondLossOurFirst: Boolean = false,
 )
 
 /**
