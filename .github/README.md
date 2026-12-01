@@ -1,4 +1,4 @@
-# JugglucoNGmod
+# <img src="/mod/screenshots/app-icon.png" alt="" width="40" align="top"> JugglucoNGmod
 
 **Unofficial build of [JugglucoNG](https://github.com/ctqvva/JugglucoNG)** for Android phones and Wear OS watches:
 the same app, plus a direct Bluetooth link to a MiniMed 7xx pump and an own watch face.
@@ -37,6 +37,10 @@ All differences are in the table below; every change with its date is in [mod/CH
 based on JugglucoNG 1.3.3-Alpha.
 - Phone: `JugglucoNGmod-<version>.apk`. Open it on the phone and allow installing from that app. Later versions:
   Settings → "App updates" → "Check automatically"; nothing downloads or installs on its own.
+
+  <img src="/mod/screenshots/app-icon.png" alt="The JugglucoNGmod icon: the JugglucoNG icon with an orange M badge" width="64" align="left"> In the list of apps look for **JugglucoNGmod**: the JugglucoNG icon with an orange "M" in the corner (the name may
+  be cut to "JugglucoNG…"). The official JugglucoNG, if installed, stays next to it without the "M".<br clear="left">
+
 - Watch: `JugglucoNGmod-<version>-wear.apk`. Install it with adb over the watch's "Wireless debugging"
   (`adb install -r JugglucoNGmod-<version>-wear.apk`); the watch has no in-app update. The phone and the watch should
   run the same version.
