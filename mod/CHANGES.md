@@ -74,6 +74,9 @@ For the user:
   choice from its next dim frame. No hooks: our files only.
 
 Build and checks:
+- 2026-12-01 — the front page: two download buttons under the pictures, for the phone and for the watch, straight to
+  the APK files of the latest release (`mod/screenshots/download-*.svg`); the links and the version line are in one
+  block between `download-links` marks, changed on each release; the "Download" section is now "Install".
 - 2026-12-01 — the front page (`.github/README.md`) is shorter: the main differences in four points, pictures of the
   watch face and the "Pump" window, the app icon with how to find it in the list of apps, the pump notes before
   pairing, the full table folded. The icon is cut from the emulator's list of apps. The pictures
