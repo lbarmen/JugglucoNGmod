@@ -10,6 +10,14 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-11 (in `main`, no tag yet)
 For the user:
+- 2026-12-01 — the pump link holds through short signal gaps: after every connection the app asks the pump to keep
+  the link through up to 20 s without signal instead of 3 s (up to 10 s if it refuses); on one phone the link broke
+  less often at night than before (a sign, not a proof). The "pump clock differs" warning no longer comes when the
+  pump's clock is up to 5 min ahead of the phone (before, a lead of a few seconds was enough). After the pump comes
+  back, the watchdog counts from the connection time: the first read comes about 10 min after the connection at the
+  latest, where it could take up to 15 min before. The pump window's diagnostics have a "Link probe" section: the hint about the longer timeout and one
+  switch "Signal level while the pump checks the phone" (off by default; journal lines for finding faults). The card
+  "The phone erased the pairing" also names a slow check by the pump as a possible reason.
 - 2026-11-29 — the phone's always-on display is brighter (the owner: our part of it was too dim): the number and the
   arrow pure white and bold, the small line in a heavier font, the greys, dots and lines lighter and a little
   thicker; the author's light sensor no longer dims the overlay (it went down to 30 % in the dark): Samsung's
