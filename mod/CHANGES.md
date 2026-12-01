@@ -8,7 +8,16 @@ A version is a tag `mod-<JugglucoNG version>-<our number>` on `main`; it is set 
 Each version has two lists: "For the user" - what is visible in the app, "Build and checks" - everything else.
 A new line goes into the "After …" section, in the same pull request (PR) as the change itself.
 
-## After mod-1.3.3-11 (in `main`, no tag yet)
+## After mod-1.3.3-27 (in `main`, no tag yet)
+For the user:
+- nothing yet.
+
+Build and checks:
+- 2026-12-01 — the front page for the release mod-1.3.3-27: the download buttons and the version line point to it;
+  in the table the pump and the phone's always-on display are "since 1.3.3-27" (the first release with them).
+
+## mod-1.3.3-27 — 2026-12-01 (based on JugglucoNG 1.3.3-Alpha; candidate 27 from `main` a5ac154be, the same pump code
+as build 26 on the owner's phone since 2026-12-01; checked on a phone)
 For the user:
 - 2026-12-01 — the pump link holds through short signal gaps: after every connection the app asks the pump to keep
   the link through up to 20 s without signal instead of 3 s (up to 10 s if it refuses); on one phone the link broke

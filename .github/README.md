@@ -18,12 +18,12 @@ It is not made by the author of JugglucoNG. Do not report problems of this build
 
 <!-- download-links:start (on each release: the tag and the two file names below, the version line) -->
 <p align="center">
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-11/JugglucoNGmod-1.3.3-11.apk"><img src="/mod/screenshots/download-phone.svg" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27.apk"><img src="/mod/screenshots/download-phone.svg" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
   &nbsp;
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-11/JugglucoNGmod-1.3.3-11-wear.apk"><img src="/mod/screenshots/download-watch.svg" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27-wear.apk"><img src="/mod/screenshots/download-watch.svg" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
 </p>
-<p align="center"><sub>Version 1.3.3-11 of 2026-11-24, based on JugglucoNG 1.3.3-Alpha ·
-<a href="https://github.com/lbarmen/JugglucoNGmod/releases/tag/mod-1.3.3-11">Release notes</a> ·
+<p align="center"><sub>Version 1.3.3-27 of 2026-12-01, based on JugglucoNG 1.3.3-Alpha ·
+<a href="https://github.com/lbarmen/JugglucoNGmod/releases/tag/mod-1.3.3-27">Release notes</a> ·
 <a href="https://github.com/lbarmen/JugglucoNGmod/releases">All releases</a> · how to install — below</sub></p>
 <!-- download-links:end -->
 
@@ -83,13 +83,13 @@ The pairing wizard is in the "Pump" window (settings, next to Nightscout; also a
 
 | What | JugglucoNG 1.3.2-Alpha | JugglucoNGmod | Since |
 |---|---|---|---|
-| MiniMed 7xx pump (740G, 770G, 780G) | — | read directly over Bluetooth, read only, no cloud: pump boluses and carbs in the journal, the real basal on the chart (a pump stop is a gap with a note), the pump's active insulin in "IoB", sent to Nightscout; "Pump" window with a pairing wizard; warnings "No pump data for over N min", "Pump records are not saved", "The phone forgot the pump" (checked by us on one pump of the family) | |
+| MiniMed 7xx pump (740G, 770G, 780G) | — | read directly over Bluetooth, read only, no cloud: pump boluses and carbs in the journal, the real basal on the chart (a pump stop is a gap with a note), the pump's active insulin in "IoB", sent to Nightscout; "Pump" window with a pairing wizard; warnings "No pump data for over N min", "Pump records are not saved", "The phone forgot the pump" (checked by us on one pump of the family) | 1.3.3-27 |
 | Own watch face | the author's face | own face on the whole circle: glucose, arrow, change, age in seconds, 1/3/6 h chart with hour lines and forecast, both batteries, the pump's active insulin; dim screen brightness 70–100 %; the author's face stays as "JugglucoNGmod classic" | 1.3.3-11 |
 | Wear OS watch face | cannot be added: "String resource ID #0x0" | can be added and works | 1.3.2-2 |
 | Alarms on the watch | only on/off of each alarm comes from the phone; buttons 52 dp | the phone's alarm settings come to the watch; vibration only; own alarm screen with large buttons; "Snooze alarm" app entry for a watch button snoozes on the watch and the phone | 1.3.3-11 |
 | Glucose missed on the watch | — | filled in from the phone after the watch was away from it (up to 72 h) | 1.3.3-11 |
 | Heart rate and steps | — | from the watch to the phone: the "JugglucoNGmod watch" screen | 1.3.3-11 |
-| Always-on display (phone) | number and arrow drift to the side when the chart is on; chart with a filled target band | in the look of the watch face's dim mode: number centred, arrow, change, reading time, the pump's active insulin, 3 h of dots, forecast; refreshes on Samsung's always-on screen too | 1.3.3-12 |
+| Always-on display (phone) | number and arrow drift to the side when the chart is on; chart with a filled target band | in the look of the watch face's dim mode: number centred, arrow, change, reading time, the pump's active insulin, 3 h of dots, forecast; refreshes on Samsung's always-on screen too | 1.3.3-27 |
 | Home-screen widget | a card with a 6 h chart (not transparent), and the number with arrow | a third widget in the xDrip look: transparent, number in range colour, arrow, change over 5 min, "N min ago", 3 h of dots, the pump's active insulin; settings window with a live preview | 1.3.3-10 |
 | Install | — | own package name `tk.glucodata.ng.mod`: installs next to the official app, not over it | 1.3.2-2 |
 | Name and icon | JugglucoNG, the author's icon | "JugglucoNGmod" in 16 languages; the author's icon with an orange "M" badge | 1.3.3-11 |
