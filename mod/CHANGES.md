@@ -74,6 +74,11 @@ For the user:
   choice from its next dim frame. No hooks: our files only.
 
 Build and checks:
+- 2026-12-01 — the front page (`.github/README.md`) is shorter: the main differences in four points, pictures of the
+  watch face and the "Pump" window, the app icon with how to find it in the list of apps, the pump notes before
+  pairing, the full table folded. The icon is cut from the emulator's list of apps. The pictures
+  (`mod/screenshots/`) show made-up values only: the watch face is painted by `FaceReadmeShotsTest` (runs only with
+  `MOD_README_SHOTS_DIR` set, otherwise skipped), the "Pump" window is a test build on the emulator with a made-up pump.
 - 2026-11-27 — `mod/check-apk.py`: the phone manifest has none of the removed cloud's components
   (`CareLinkLoginActivity`, `CareLinkAlarmReceiver`, `CareLinkBootReceiver`) and the phone dex none of its strings
   (the cloud's discovery address, the old CareLink trial markers), in a test build and a candidate alike; upstream's
