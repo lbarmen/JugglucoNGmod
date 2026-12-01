@@ -763,7 +763,11 @@ class PumpBtBridgeTest {
         assertTrue(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(12, 0)).warnings)
         assertFalse(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(10, 30)).warnings)
         assertFalse(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(12, 0), first = false).warnings)
-        assertTrue(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(9, 59)).warnings) // pump ahead of the phone
+        // pump ahead of the phone: a minute (the reference read right after it was written) and exactly 5 min - fine;
+        // over 5 min - clocks apart
+        assertFalse(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(9, 59)).warnings)
+        assertFalse(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(9, 55)).warnings)
+        assertTrue(PumpWarning.CLOCK_DRIFT in plan(m, nowMs = ms(9, 54)).warnings)
         assertTrue(plan(m, nowMs = ms(10, 30)).warnings.isEmpty())
     }
 }

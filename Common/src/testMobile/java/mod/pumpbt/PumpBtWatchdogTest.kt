@@ -172,6 +172,31 @@ class PumpBtWatchdogRulesTest {
     }
 
     @Test
+    fun theLinksOwnConnectionTimeCountsBeforeTheFirstSight() {
+        // journal 01.12: connected 09:21:33, read 09:21:41, first sight 09:25:57 - the next read came only at 09:35:57
+        val h = PumpLinkHealth(
+            running = true, advertising = false, connected = true,
+            lastCycleAtMs = T0 - 9 * MIN + 8_000, lastHistoryAtMs = null, connectedAtMs = T0 - 9 * MIN,
+        )
+        // the first sight 5 min ago alone says 5 min quiet; the read after the connection was 8 min 52 s ago - read now
+        val d = PumpBtWatchdogRules.decide(input(health = h, seen = T0 - 5 * MIN))
+        assertEquals(WatchdogAction.READ_NOW, d.action)
+        assertEquals(T0 - 5 * MIN, d.connectedSeenAtMs) // the watchdog's own mark stays as it was
+        // a read from the previous session does not count: connected 3 min ago - fresh
+        val fresh = h.copy(lastCycleAtMs = T0 - 40 * MIN, connectedAtMs = T0 - 3 * MIN)
+        assertEquals(WatchdogAction.NONE, PumpBtWatchdogRules.decide(input(health = fresh, seen = null)).action)
+        // connected 8 min ago, nothing read since - read now (the first sight alone would wait another round)
+        assertEquals(WatchdogAction.READ_NOW, PumpBtWatchdogRules.decide(input(health = fresh.copy(connectedAtMs = T0 - 8 * MIN), seen = null)).action)
+        // connected 16 min ago, nothing read since - reconnect
+        assertEquals(WatchdogAction.RECONNECT, PumpBtWatchdogRules.decide(input(health = fresh.copy(connectedAtMs = T0 - 16 * MIN), seen = null)).action)
+        // a connection time in the future (clock set back) is not used: the first sight 3 min ago decides
+        assertEquals(
+            WatchdogAction.NONE,
+            PumpBtWatchdogRules.decide(input(health = h.copy(connectedAtMs = T0 + MIN, lastCycleAtMs = null), seen = T0 - 3 * MIN)).action,
+        )
+    }
+
+    @Test
     fun timesInTheFutureCountAsNow() {
         // the phone's clock was set back: the first sight and the read lie ahead
         val d = PumpBtWatchdogRules.decide(input(health = health(lastCycle = T0 + 60 * MIN), seen = T0 + 30 * MIN))

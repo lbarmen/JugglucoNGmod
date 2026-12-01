@@ -586,7 +586,9 @@ internal object PumpBtSource {
      * Notifications of one cycle (plan B2a, point 4; critic of the joints 1, N-6, N-7); what was told is kept in
      * [PumpBtStore.alerts] (a file: survives a restart and a settings import): unknown record type and unparsed bolus or
      * meal record - once per type; "bolus result not received" - once per bolus; "pump and phone clocks differ" - at
-     * most once a day and again only after it was gone; the first catch-up card - when it is made.
+     * most once a day while it lasts (not taken away when a read finds none: the drift is measured from the hourly
+     * reference, so a real one shows only part of each hour - critic of build 26); the first catch-up card - when it is
+     * made.
      */
     private fun notify(c: Context, applied: CycleApplied, plan: CyclePlan, events: PumpEventsResult, nowMs: Long, zone: ZoneId) {
         val m = plan.memory

@@ -451,9 +451,15 @@ internal class PumpLink(
 
     val isRunning: Boolean get() = running
 
-    /** For the watchdog: running, advertising, the pump connected, last cycle and last history read. */
+    /** For the watchdog: running, advertising, the pump connected (and since when), last cycle and last history read. */
     val health: PumpLinkHealth
-        get() = PumpLinkHealth(running, advertisingOn, pumpDevice != null, lastCycleAtMs, lastHistoryAtMs)
+        get() = PumpLinkHealth(running, advertisingOn, pumpDevice != null, lastCycleAtMs, lastHistoryAtMs, pumpConnectedAtMs)
+
+    /**
+     * Since when the pump is connected (wall clock, as [lastCycleAtMs]): set when [pumpDevice] goes from none to the
+     * pump, cleared with it; a new handshake on the same link keeps it.
+     */
+    @Volatile private var pumpConnectedAtMs: Long? = null
 
     /**
      * Starts the link: [pair] - advertising for pairing (FE82; from the trial window only, the only case name variant B
@@ -1427,6 +1433,7 @@ internal class PumpLink(
                 journal("${mac(device.address)} $what - it is the pump, not ${mac(known.address)} (that one only read the device information)")
             }
         }
+        if (pumpDevice == null) pumpConnectedAtMs = System.currentTimeMillis()
         pumpDevice = device
         pumpBySake = bySake
         identifiedAddresses += device.address
@@ -2807,6 +2814,7 @@ internal class PumpLink(
         endWalk("SAKE subscription")
         if (!running) return
         journal("the pump subscribed to SAKE: starting the handshake, sending 20 zero bytes")
+        if (pumpDevice == null) pumpConnectedAtMs = System.currentTimeMillis()
         pumpDevice = device
         if (earlyAddress == device.address && gatt?.device?.address == device.address) {
             // closing the only client on the pump's link may drop the whole link (see gattTimeout): the walk's client
@@ -2841,6 +2849,7 @@ internal class PumpLink(
         gate.crypt = null
         decryptFailures = 0
         pumpDevice = null
+        pumpConnectedAtMs = null
         pumpBySake = false
         pairingShownAddress = null
         wake.release()
@@ -3107,11 +3116,15 @@ internal class PumpLink(
     }
 }
 
-/** What the watchdog needs of the link (contract 3.4). */
+/**
+ * What the watchdog needs of the link (contract 3.4). [connectedAtMs] - since when the pump is connected (null - not
+ * connected or not told).
+ */
 internal data class PumpLinkHealth(
     val running: Boolean,
     val advertising: Boolean,
     val connected: Boolean,
     val lastCycleAtMs: Long?,
     val lastHistoryAtMs: Long?,
+    val connectedAtMs: Long? = null,
 )
