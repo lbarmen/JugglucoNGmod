@@ -141,7 +141,6 @@ class PumpBtActivity : ComponentActivity() {
                         onSound = ::openChannelSettings,
                         onAcceptFront = { PumpBtSource.acceptFront(this) },
                         onBluetoothSettings = { launch { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } },
-                        onProbeEarlyClient = ::setProbeEarlyClient,
                     ),
                 )
             }
@@ -285,18 +284,6 @@ class PumpBtActivity : ComponentActivity() {
                 PumpBtSource.setVerbose(app, on)
             } catch (t: Throwable) {
                 PumpBtLog.w("detailed journal not switched (${t.javaClass.simpleName})")
-            }
-        }
-    }
-
-    /** The link probe's switch (builds 24-26): saved off the main thread, in the order pressed, like [setVerbose]. */
-    private fun setProbeEarlyClient(on: Boolean) {
-        val app = applicationContext
-        background.execute {
-            try {
-                PumpBtSource.setProbeEarlyClient(app, on)
-            } catch (t: Throwable) {
-                PumpBtLog.w("probe switch not switched (${t.javaClass.simpleName})")
             }
         }
     }

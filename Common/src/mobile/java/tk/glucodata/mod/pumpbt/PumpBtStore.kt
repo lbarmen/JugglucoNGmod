@@ -92,12 +92,12 @@ internal class PumpBtStore internal constructor(private val file: File, private 
         set(v) = synchronized(lock) { put(K_VERBOSE, v) }
 
     /**
-     * Link probe (build 24): our GATT client on the pump's link during its walk (signal level, one fast-interval request);
-     * off by default. Since build 26 the probe's only switch (the keys of the removed ones may stay in old files, unread).
+     * Link probe (builds 24-27): our GATT client on the pump's link during its walk (signal level, one fast-interval
+     * request). The window of 02.12 has no probe any more (the owner's "remove the probe"): always off, whatever an old
+     * file holds under [K_PROBE_EARLY] - someone who turned it on does not keep it on unseen. The link's code stays.
      */
-    var probeEarlyClient: Boolean
-        get() = synchronized(lock) { values.optBoolean(K_PROBE_EARLY, false) }
-        set(v) = synchronized(lock) { put(K_PROBE_EARLY, v) }
+    val probeEarlyClient: Boolean
+        get() = false
 
     /** The link journal file holds detailed lines: set with the detailed journal, cleared when the file is emptied or made anew. */
     var journalHasDetail: Boolean

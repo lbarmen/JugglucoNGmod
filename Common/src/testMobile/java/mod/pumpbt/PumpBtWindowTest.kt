@@ -362,11 +362,11 @@ class PumpBtWindowTest {
     @Test
     fun wizardStepNumbersAndFadedValues() {
         assertEquals(1, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.WARNINGS))
-        assertEquals(2, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.PHONE))
-        // the start, the key database and the pairing are one step for the person
-        for (s in listOf(PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING)) {
-            assertEquals(s.toString(), 3, PumpBtWindow.wizardStepNumber(s))
+        // the phone, the start, the key database and the pairing are one step for the person (setup screen of 02.12)
+        for (s in listOf(PumpBtWizardStep.PHONE, PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING)) {
+            assertEquals(s.toString(), 2, PumpBtWindow.wizardStepNumber(s))
         }
+        assertEquals(3, PumpBtWindow.WIZARD_STEPS)
         assertEquals(PumpBtWindow.WIZARD_STEPS, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.PAIRED))
         assertEquals(0, PumpBtWindow.wizardStepNumber(PumpBtWizardStep.NONE))
         // only a connected pump shows its numbers as current
@@ -679,9 +679,37 @@ class PumpBtWindowTest {
             listOf(PumpBtWizardLine.PAIRED, PumpBtWizardLine.TURN_ON_HINT),
             PumpBtWindow.wizardLines(PumpBtWizardStep.PAIRED, paired.copy(keyCrc = null), off),
         )
-        assertTrue(PumpBtWindow.stateShown(PumpBtWizardStep.PAIRED))
-        assertTrue(PumpBtWindow.stateShown(PumpBtWizardStep.NONE))
-        assertFalse(PumpBtWindow.stateShown(PumpBtWizardStep.START))
+    }
+
+    @Test
+    fun setupScreenOrWindow() {
+        // the source on: the window; every step before paired: the setup screen, whatever the mark
+        assertFalse(PumpBtWindow.setupScreen(PumpBtWizardStep.NONE, windowSeen = false))
+        for (s in listOf(PumpBtWizardStep.WARNINGS, PumpBtWizardStep.PHONE, PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING)) {
+            assertTrue(s.toString(), PumpBtWindow.setupScreen(s, windowSeen = true))
+            assertTrue(s.toString(), PumpBtWindow.setupScreen(s, windowSeen = false))
+            // a new pairing (or the warnings, the phone) ends on "The pump is paired" again
+            assertFalse(s.toString(), PumpBtWindow.windowSeenAfter(s, seen = true))
+        }
+        // paired with the source off: the setup screen's last step until the window was shown
+        assertTrue(PumpBtWindow.setupScreen(PumpBtWizardStep.PAIRED, windowSeen = false))
+        assertFalse(PumpBtWindow.setupScreen(PumpBtWizardStep.PAIRED, windowSeen = true))
+        // permanent operation turned off in the window keeps the window
+        assertTrue(PumpBtWindow.windowSeenAfter(PumpBtWizardStep.NONE, seen = false))
+        assertTrue(PumpBtWindow.windowSeenAfter(PumpBtWizardStep.PAIRED, seen = true))
+        assertFalse(PumpBtWindow.windowSeenAfter(PumpBtWizardStep.PAIRED, seen = false))
+        // opening the window: paired with the source off shows the window, unless a pairing began in the last 15 min
+        val t = 1_000_000_000L
+        assertTrue(PumpBtWindow.windowSeenAtOpen(null, t))
+        assertFalse(PumpBtWindow.windowSeenAtOpen(t - 60_000L, t))
+        assertFalse(PumpBtWindow.windowSeenAtOpen(t - PumpBtWindow.RECENT_PAIRING_MS, t))
+        assertTrue(PumpBtWindow.windowSeenAtOpen(t - PumpBtWindow.RECENT_PAIRING_MS - 1, t))
+        // a pairing time ahead of the clock (the clock was set back) is not recent
+        assertTrue(PumpBtWindow.windowSeenAtOpen(t + 60_000L, t))
+        // "Pair again" of the pump card asks only while the link works
+        assertTrue(PumpBtWindow.pairAgainAsks(on))
+        assertFalse(PumpBtWindow.pairAgainAsks(on.copy(bondLost = true)))
+        assertFalse(PumpBtWindow.pairAgainAsks(off))
     }
 
     @Test

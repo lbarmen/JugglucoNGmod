@@ -22,7 +22,6 @@
     <string name="mod_pumpbt_key_error_wrong_type">Wrong key database type</string>
     <string name="mod_pumpbt_key_error_file">File not read</string>
 
-    <string name="mod_pumpbt_section_pump">Pump</string>
     <!-- %1$s - one of the stages below -->
     <string name="mod_pumpbt_stage">Stage: %1$s</string>
     <string name="mod_pumpbt_stage_not_started">not started</string>
@@ -67,9 +66,8 @@
     <string name="mod_pumpbt_permanent_needs_bluetooth">This phone has no Bluetooth LE: permanent operation is not possible.</string>
     <string name="mod_pumpbt_permanent_needs_bluetooth_on">To turn it on, turn Bluetooth on (quick settings at the top of the screen).</string>
     <string name="mod_pumpbt_permanent_needs_advertising">This phone cannot advertise over Bluetooth LE, so the pump cannot connect to it: permanent operation is not possible.</string>
-    <string name="mod_pumpbt_permanent_needs_key">To turn it on, the pump\'s key database is needed: under Diagnostics press Download key database (needs the internet), or load it from a file there.</string>
+    <string name="mod_pumpbt_permanent_needs_key">To turn it on, the pump\'s key database is needed: Diagnostics → Pump key database → Download key database (needs the internet), or load it from a file there.</string>
     <string name="mod_pumpbt_permanent_wait_pairing">A pairing is going on: wait until it ends, or press Stop, then turn it on.</string>
-    <string name="mod_pumpbt_permanent_on">On: the phone keeps the link to the pump in the background and writes its boluses, carbs and basal to the journal.</string>
     <string name="mod_pumpbt_permanent_ask_title">Turn on permanent operation?</string>
     <string name="mod_pumpbt_permanent_ask_text">The app will stay linked to the pump in the background and write its boluses, carbs and basal to the journal. MiniMed Mobile must not be connected to the pump at the same time. The app only reads the pump and never changes anything on it. It is not a medical device: check doses on the pump.</string>
     <string name="mod_pumpbt_permanent_ask_confirm">Turn on</string>
@@ -102,7 +100,6 @@
     <!-- %1$s - grams -->
     <string name="mod_pumpbt_grams">%1$s g</string>
 
-    <string name="mod_pumpbt_section_data">Pump data in the journal</string>
     <string name="mod_pumpbt_last_reading_none">Last reading: none yet</string>
     <!-- %1$s - date and time -->
     <string name="mod_pumpbt_last_reading">Last reading: %1$s</string>
@@ -143,7 +140,6 @@
     <string name="mod_pumpbt_units_per_hour">%1$s U/h</string>
     <!-- %1$s - rate with unit, %2$d - minutes -->
     <string name="mod_pumpbt_temp_basal_value">%1$s, %2$d min left</string>
-    <string name="mod_pumpbt_none">none</string>
     <string name="mod_pumpbt_not_read">—</string>
 
     <string name="mod_pumpbt_section_journal">Journal</string>
@@ -195,9 +191,6 @@
     <string name="mod_pumpbt_warn_min">Less than %1$d min is not offered: the pump brings its data about every 8 minutes, so a shorter wait would warn for nothing.</string>
     <string name="mod_pumpbt_no_pump_alerts">The pump\'s own alarms do not come to the phone: the pump beeps by itself.</string>
     <string name="mod_pumpbt_section_diagnostics">Diagnostics</string>
-    <string name="mod_pumpbt_diagnostics_show">Show</string>
-    <string name="mod_pumpbt_diagnostics_hide">Hide</string>
-    <string name="mod_pumpbt_diagnostics_hint">Link, key database, journal — for finding faults</string>
 
     <!-- %1$s - "2 h 5 min ago": the active insulin's own time; the plate does not show it either -->
     <string name="mod_pumpbt_iob_old">older than 30 min (%1$s) — check the pump</string>
@@ -215,9 +208,6 @@
     <string name="mod_pumpbt_foreign_app_hint">OMRON connect is installed: its Bluetooth server may get in the pump\'s way. If it is not yet among the deep sleeping apps in the phone\'s battery settings, add it there.</string>
 
     <!-- the pump window, variant A of 29.11: the wizard card, the pump card -->
-    <!-- %1$d - this step, %2$d - all steps -->
-    <string name="mod_pumpbt_wizard_step">Step %1$d of %2$d</string>
-    <string name="mod_pumpbt_warn_family_title">For MiniMed 740G, 770G, 780G</string>
     <string name="mod_pumpbt_warn_not_medical_title">Only viewing</string>
     <string name="mod_pumpbt_warn_unpair_minimed_title">MiniMed Mobile has to be unpaired</string>
     <string name="mod_pumpbt_warn_not_checked_title">Not checked</string>
@@ -229,14 +219,10 @@
     <string name="mod_pumpbt_menu_pair">Pair Device</string>
     <string name="mod_pumpbt_step_open_on_pump">On the pump, open:</string>
     <string name="mod_pumpbt_step_unpair_there">Unpair MiniMed Mobile there (leave the sensor alone).</string>
-    <string name="mod_pumpbt_step_press_start">Press Start pairing below. Then on the pump, in the same menu lower down, choose:</string>
-    <string name="mod_pumpbt_step_pick">and pick:</string>
+    <string name="mod_pumpbt_step_press_start">Press Start pairing below. Then on the pump, in Managed Devices, choose:</string>
     <string name="mod_pumpbt_pair_wait_hint">Usually up to a minute — do not stop earlier</string>
-    <!-- %1$s - "2 min ago", "just now" -->
-    <string name="mod_pumpbt_read_ago">Read %1$s</string>
     <!-- the pump card's state label: short -->
     <string name="mod_pumpbt_chip_connected">Connected</string>
-    <string name="mod_pumpbt_chip_waiting">Waiting · %1$d min</string>
     <string name="mod_pumpbt_chip_bluetooth_off">Bluetooth off</string>
     <string name="mod_pumpbt_chip_paused">Paused</string>
     <string name="mod_pumpbt_chip_pairing">Pairing</string>
@@ -245,11 +231,41 @@
     <!-- units of a pump tile, after a big number -->
     <string name="mod_pumpbt_unit_units">U</string>
     <string name="mod_pumpbt_unit_units_per_hour">U/h</string>
-    <!-- link probe in the diagnostics (builds 24-26, "the phone forgets the pump"): the long timeout always, the signal level switch off by default -->
-    <string name="mod_pumpbt_section_probe">Link probe</string>
-    <string name="mod_pumpbt_probe_hint">For finding out why the phone forgets the pump. After every connection the app asks the pump to keep the link through up to 20 s without signal instead of 3 s (if it refuses, up to 10 s), so that there are fewer reconnections: each one risks the phone erasing the pairing. The app notices a real drop up to 20 s later. The pump\'s answers are in the journal. The switch below is off by default; the probe sends the pump only radio-link requests - it never changes doses or the pump\'s settings.</string>
-    <string name="mod_pumpbt_probe_early">Signal level while the pump checks the phone</string>
-    <string name="mod_pumpbt_probe_early_hint">While the pump goes through the phone\'s services (about 20 s): the signal level every 3 s and one request to exchange data more often.</string>
     <!-- the bond lost with our services the first ones: no other app in the way (build 24) -->
     <string name="mod_pumpbt_bond_lost_slow">The phone erased the pairing itself: the pump did not finish checking the phone within 30 seconds. It looks like a weak signal or a slow check; other apps\' services were not in its way (by our check).</string>
+    <!-- the window of 02.12 in upstream's style: the setup screen (wizard), the pump card, the groups, the link journal page -->
+    <string name="mod_pumpbt_wiz_warnings_sub">MiniMed 740G, 770G, 780G over Bluetooth</string>
+    <string name="mod_pumpbt_warn_family_short_title">Checked on one pump</string>
+    <string name="mod_pumpbt_warn_family_short">Other models: by other projects\' reports</string>
+    <string name="mod_pumpbt_warn_not_medical_short">Never changes anything on the pump</string>
+    <string name="mod_pumpbt_warn_unpair_minimed_short">The CareLink cloud stops getting data</string>
+    <string name="mod_pumpbt_warn_not_checked_short">SmartGuard and filling the reservoir</string>
+    <string name="mod_pumpbt_warn_go_back_short">If you change your mind</string>
+    <string name="mod_pumpbt_wiz_start_sub">Unpair MiniMed Mobile, then pick this phone on the pump</string>
+    <string name="mod_pumpbt_wiz_howto_title">How to pair</string>
+    <string name="mod_pumpbt_wiz_pick_label">Pick on the pump</string>
+    <string name="mod_pumpbt_wiz_phone_sub">Without this the pump cannot connect to the phone</string>
+    <string name="mod_pumpbt_wiz_key_sub">Needed once for the pump\'s encryption</string>
+    <string name="mod_pumpbt_wiz_pairing_sub">Do the steps on the pump: the phone waits by itself</string>
+    <string name="mod_pumpbt_wiz_paired_sub">Turn on permanent operation: the phone then keeps the link to the pump in the background</string>
+    <string name="mod_pumpbt_done">Done</string>
+    <string name="mod_pumpbt_permanent_short">Link to the pump in the background, records to the journal</string>
+    <string name="mod_pumpbt_permanent_off_short">Off: the phone does not keep the link to the pump</string>
+    <string name="mod_pumpbt_device_name">MiniMed pump</string>
+    <!-- %1$d - minutes waited -->
+    <string name="mod_pumpbt_status_waiting">Waiting for the pump · %1$d min</string>
+    <string name="mod_pumpbt_link_shown">Bluetooth link</string>
+    <string name="mod_pumpbt_row_read">Read</string>
+    <string name="mod_pumpbt_read_now">Read</string>
+    <string name="mod_pumpbt_pair_again_ask">The phone stops reading the pump until it pairs again. It is needed only if the phone has lost the pump. Pair again?</string>
+    <string name="mod_pumpbt_section_pump_data">Pump data</string>
+    <string name="mod_pumpbt_section_warnings">Warnings</string>
+    <string name="mod_pumpbt_no_data_row">No pump data</string>
+    <!-- %1$d - minutes -->
+    <string name="mod_pumpbt_no_data_after">Notification after %1$d min</string>
+    <string name="mod_pumpbt_journal_page">Link journal</string>
+    <string name="mod_pumpbt_journal_page_none">No link losses yet</string>
+    <string name="mod_pumpbt_key_short_loaded">Loaded</string>
+    <string name="mod_pumpbt_key_short_none">Not loaded</string>
+    <string name="mod_pumpbt_status">Status</string>
 </resources>

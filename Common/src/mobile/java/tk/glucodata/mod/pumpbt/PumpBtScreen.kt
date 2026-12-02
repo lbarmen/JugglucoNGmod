@@ -1,15 +1,14 @@
 package tk.glucodata.mod.pumpbt
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,7 +23,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -48,11 +48,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,10 +68,9 @@ import kotlinx.coroutines.flow.StateFlow
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.PumpNow
+import tk.glucodata.mod.iob.ModIobNow
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
-import tk.glucodata.ui.components.IconTile
-import tk.glucodata.ui.components.IconTileDefaults
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
@@ -97,7 +99,7 @@ internal class PumpBtScreenActions(
     val onStop: () -> Unit,
     val onReadAgain: () -> Unit,
     val onLoadKeyFile: () -> Unit,
-    /** The diagnostics' "Download key database" ([PumpBtTrial.loadKeyFromInternet]; critic G2, N-9). */
+    /** The key page's "Download key database" ([PumpBtTrial.loadKeyFromInternet]; critic G2, N-9). */
     val onDownloadKey: () -> Unit,
     val onShareJournal: () -> Unit,
     val onClearJournal: () -> Unit,
@@ -123,19 +125,22 @@ internal class PumpBtScreenActions(
     val onAcceptFront: () -> Unit,
     /** The phone's Bluetooth settings (turn Bluetooth off and on). */
     val onBluetoothSettings: () -> Unit,
-    /** The link probe's one switch in the diagnostics (builds 24-26); the default keeps places that build the class unchanged. */
-    val onProbeEarlyClient: (Boolean) -> Unit = { },
 )
 
+/** A page inside the pump window: the window itself, the link journal, the key database, the warnings under "?". */
+private enum class PumpBtPage { MAIN, JOURNAL, KEYS, HELP }
+
 /**
- * JugglucoNGmod, pump over Bluetooth: the drawing of the one pump window (variant A of 29.11, in upstream's settings
- * style). Top to bottom: the pairing wizard as one card with "Step N of 4" ([PumpBtWizardSection], while the pump is not
- * paired or after "Pair again"); once paired - the urgent card about another app's server, the pump card (link state,
- * when read, active insulin, reservoir, battery, basal), permanent operation, the cards and warnings under it, the
- * first catch-up card, the settings ([PumpBtSettingsSection]); the diagnostics (folded, with the journal data, the link,
- * the key database, the values and the link journal). State - [PumpBtTrial] (phone checks, key, wizard),
- * [PumpBtSource.state] (the source and its link), the settings model and the kept pump snapshot; what is pressable -
- * [PumpBtWindow]. Nothing read or written here.
+ * JugglucoNGmod, pump over Bluetooth: the drawing of the one pump window (window of 02.12, the owner's "fully in the
+ * style of JugglucoNG itself"; the owner chose the mock-up of the pump card on top). Until the pump is
+ * paired - the setup screen ([PumpBtSetupScreen], [PumpBtWindow.setupScreen]). Then, top to bottom, like upstream's
+ * settings screens: the urgent cards (another app's server, the lost bond, the pairing again), "Permanent operation"
+ * as upstream's master switch, the notices, the first catch-up card, the pump card (like upstream's sensor card: name,
+ * model, the link state in colour, the Bluetooth mark, the numbers as a table, "Read" and "Pair again"), the groups
+ * "Pump data" and "Warnings" ([PumpBtSettingsSection]), "Diagnostics" with the link journal and the key database as
+ * pages of their own; "?" in the bar shows the warnings before the first pairing. State - [PumpBtTrial] (phone checks,
+ * key, wizard), [PumpBtSource.state] (the source and its link), the settings model and the kept pump snapshot; what is
+ * pressable - [PumpBtWindow]. Nothing read or written here except the computed active insulin ([ModIobNow], memory).
  */
 @Composable
 internal fun PumpBtScreen(
@@ -157,6 +162,17 @@ internal fun PumpBtScreen(
     LaunchedEffect(keepOn) { actions.onKeepScreenOn(keepOn) }
     LaunchedEffect(source.lastCycleAtMs) { actions.onPumpRead() }
     var askOn by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(PumpBtPage.MAIN) }
+    var windowSeen by rememberSaveable { mutableStateOf(PumpBtWindow.windowSeenAtOpen(state.pairingStartedAtMs, System.currentTimeMillis())) }
+    var lastStep by rememberSaveable { mutableStateOf(step) }
+    LaunchedEffect(step) {
+        windowSeen = PumpBtWindow.windowSeenAfter(step, windowSeen)
+        // a start from the journal page ("Wait for the pump") or a pairing begun: the setup screen shows its step, the
+        // journal page does not hide it (critic 02.12); a turned screen (same step) keeps the page
+        if (step != lastStep && (step == PumpBtWizardStep.KEY || step == PumpBtWizardStep.PAIRING)) page = PumpBtPage.MAIN
+        lastStep = step
+    }
+    BackHandler(enabled = page != PumpBtPage.MAIN) { page = PumpBtPage.MAIN }
     // one clock for the data ages and the wait, moving while the window is on screen (critic G2, C-1)
     val lifecycleOwner = LocalLifecycleOwner.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -168,25 +184,25 @@ internal fun PumpBtScreen(
             }
         }
     }
-    Scaffold(
-        contentWindowInsets = WindowInsets(0.dp),
-        topBar = { AppTopBar(stringResource(R.string.mod_pumpbt_title), actions.onBack) },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 32.dp),
-        ) {
-            if (step != PumpBtWizardStep.NONE) WizardSection(step, state, source, actions, onTurnOn = { askOn = true })
-            if (PumpBtWindow.stateShown(step)) {
-                val first = step == PumpBtWizardStep.NONE
-                if (PumpBtWindow.frontCard(source)) ForeignServerCard(actions, first)
-                PumpCard(state, source, pumpNow, now, first && !PumpBtWindow.frontCard(source))
-                StateCards(state, source, controls, actions, now)
-                PumpBtWindow.card(source)?.let { BackfillSection(it, actions) }
-                SettingsSection(settings, actions)
-            }
-            DiagnosticsSection(step, state, source, controls, journal, actions)
-        }
+    // the window keeps its place while a page of it is open (back from the key page used to land at the top)
+    val mainScroll = rememberScrollState()
+    val toMain = { page = PumpBtPage.MAIN }
+    when {
+        page == PumpBtPage.JOURNAL -> JournalPage(step, state, source, controls, journal, actions, toMain)
+        page == PumpBtPage.KEYS -> KeysPage(state, actions, toMain)
+        page == PumpBtPage.HELP -> HelpPage(toMain)
+        PumpBtWindow.setupScreen(step, windowSeen) -> PumpBtSetupScreen(
+            step, state, source, actions,
+            onTurnOn = { askOn = true },
+            onDone = { windowSeen = true },
+            onJournal = { page = PumpBtPage.JOURNAL },
+            onKeys = { page = PumpBtPage.KEYS },
+        )
+        else -> MainWindow(
+            state, source, controls, settings, pumpNow, now, actions, mainScroll,
+            onTurnOn = { askOn = true },
+            onPage = { page = it },
+        )
     }
     if (askOn) {
         AlertDialog(
@@ -206,7 +222,134 @@ internal fun PumpBtScreen(
     }
 }
 
-/** The colour of a state label or a notice. */
+/** A page of the window: upstream's top bar with the back arrow, the content scrolling under it. */
+@Composable
+private fun PumpBtPageScaffold(
+    title: String,
+    onBack: () -> Unit,
+    barActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0.dp),
+        topBar = { AppTopBar(title, onBack, actions = barActions) },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll)
+                .padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 32.dp),
+            content = content,
+        )
+    }
+}
+
+/** The window once paired (the source on, or off after "Done"). */
+@Composable
+private fun MainWindow(
+    state: PumpBtUiState,
+    source: PumpBtSourceState,
+    controls: PumpBtControls,
+    settings: PumpBtSettingsState,
+    pumpNow: PumpNow?,
+    now: Long,
+    actions: PumpBtScreenActions,
+    scroll: ScrollState,
+    onTurnOn: () -> Unit,
+    onPage: (PumpBtPage) -> Unit,
+) {
+    PumpBtPageScaffold(
+        title = stringResource(R.string.mod_pumpbt_title),
+        onBack = actions.onBack,
+        scroll = scroll,
+        barActions = {
+            IconButton(onClick = { onPage(PumpBtPage.HELP) }) {
+                Icon(
+                    Symbols.Help,
+                    contentDescription = stringResource(R.string.mod_pumpbt_wizard_warnings_title),
+                    Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // the urgent things first: they are what to do now
+            if (PumpBtWindow.frontCard(source)) ForeignServerCard(actions)
+            if (PumpBtWindow.pairAgainShown(source)) {
+                PairingAgainCard(state, source, actions)
+            } else if (PumpBtWindow.bondAdvice(source)) {
+                BondLostCard(state, source, controls, actions, now)
+            }
+            Column {
+                MasterSwitchCard(
+                    title = stringResource(R.string.mod_pumpbt_permanent),
+                    subtitle = stringResource(if (source.enabled) R.string.mod_pumpbt_permanent_short else R.string.mod_pumpbt_permanent_off_short),
+                    checked = source.enabled,
+                    onCheckedChange = { want -> if (want) onTurnOn() else actions.onPermanent(false) },
+                    icon = Symbols.SyncFilled,
+                    enabled = source.enabled || controls.canTurnOn,
+                )
+                PumpBtWindow.turnOnHint(state, source)?.let {
+                    BtHint(turnOnHintText(it), Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
+                }
+            }
+            if (source.enabled && !source.sensorBluetooth) NoticeCard(stringResource(R.string.mod_pumpbt_sensor_bluetooth_off))
+            if (source.memoryLoadFailed) NoticeCard(stringResource(R.string.mod_pumpbt_memory_load_failed))
+            // the urgent card already names the deep sleeping apps (build 19)
+            if (PumpBtWindow.foreignAppHint(source) && !PumpBtWindow.frontCard(source)) {
+                NoticeCard(stringResource(R.string.mod_pumpbt_foreign_app_hint))
+            }
+            for (w in PumpBtWindow.warnings(source.warnings)) NoticeCard(warningText(w))
+            PumpBtWindow.card(source)?.let { Column { BackfillSection(it, actions) } }
+            DeviceCard(state, source, controls, pumpNow, now, actions)
+        }
+        SettingsSection(settings, actions)
+        SectionLabel(stringResource(R.string.mod_pumpbt_section_diagnostics))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val last = source.link.returns.firstOrNull()
+            SettingsItem(
+                title = stringResource(R.string.mod_pumpbt_journal_page),
+                subtitle = if (last != null) returnedText(last) else stringResource(R.string.mod_pumpbt_journal_page_none),
+                icon = Symbols.ListFilled,
+                position = CardPosition.TOP,
+                onClick = { onPage(PumpBtPage.JOURNAL) },
+                trailingContent = { Chevron() },
+            )
+            SettingsItem(
+                title = stringResource(R.string.mod_pumpbt_wizard_key_title),
+                subtitle = keyShortText(state),
+                icon = Symbols.KeyFilled,
+                position = CardPosition.BOTTOM,
+                onClick = { onPage(PumpBtPage.KEYS) },
+                trailingContent = { Chevron() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Chevron() {
+    Icon(Symbols.ChevronRightFilled, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun keyShortText(state: PumpBtUiState): String = when {
+    state.keyLoading -> stringResource(R.string.mod_pumpbt_key_loading)
+    state.keyCrc != null -> stringResource(R.string.mod_pumpbt_key_short_loaded)
+    else -> stringResource(R.string.mod_pumpbt_key_short_none)
+}
+
+@Composable
+private fun returnedText(r: PumpBtReturn): String {
+    val sec = r.afterMs / 1000
+    return stringResource(
+        R.string.mod_pumpbt_returned,
+        btTime(r.lostAtMs),
+        stringResource(R.string.mod_pumpbt_duration, (sec / 60).toInt(), (sec % 60).toInt()),
+    )
+}
+
+/** The colour of a state line or a notice. */
 private enum class BtTone { OK, WAIT, ERROR, PAIRING, NEUTRAL }
 
 /**
@@ -226,15 +369,33 @@ private fun toneColors(tone: BtTone): Pair<Color, Color> {
     }
 }
 
+/** The colour of the pump card's state line on the card itself. */
+@Composable
+private fun toneText(tone: BtTone): Color = when (tone) {
+    BtTone.OK, BtTone.WAIT -> toneColors(tone).second
+    BtTone.ERROR -> MaterialTheme.colorScheme.error
+    BtTone.PAIRING -> MaterialTheme.colorScheme.primary
+    BtTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
 /**
- * The pump card: the link as a coloured label (connected / waiting N min / Bluetooth off / paused / pairing / error /
- * not running), when the pump was read, what to do while waiting, and the pump's numbers from the kept snapshot as
- * tiles - faded while the pump is not connected ([PumpBtWindow.valuesFaded]).
+ * The pump card (like upstream's sensor card): "MiniMed pump" with the model and firmware as read (no 740G/780G name:
+ * the code has no table of model numbers), the link state as coloured text (connected - green; waiting N min - amber;
+ * Bluetooth off, paused, error - red; pairing - blue; not running - grey) and the Bluetooth mark with arcs lit while
+ * connected (no signal level: not read); what to do while waiting; the pump's numbers as a table - faded while not
+ * connected ([PumpBtWindow.valuesFaded]); "Read" and "Pair again".
  */
 @Composable
-private fun PumpCard(state: PumpBtUiState, source: PumpBtSourceState, pump: PumpNow?, now: Long, first: Boolean) {
+private fun DeviceCard(
+    state: PumpBtUiState,
+    source: PumpBtSourceState,
+    controls: PumpBtControls,
+    pump: PumpNow?,
+    now: Long,
+    actions: PumpBtScreenActions,
+) {
     val status = PumpBtWindow.linkStatus(state, source)
-    Spacer(Modifier.height(if (first) 8.dp else 12.dp))
+    var askPair by rememberSaveable { mutableStateOf(false) }
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -242,65 +403,121 @@ private fun PumpCard(state: PumpBtUiState, source: PumpBtSourceState, pump: Pump
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(icon = linkIcon(status), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(IconTileDefaults.Gap))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.mod_pumpbt_section_pump), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (pump != null) stringResource(R.string.mod_pumpbt_read_ago, btAge(now, pump.dataAtMs))
-                        else stringResource(R.string.mod_carelink_data_none),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Text(
+                    stringResource(R.string.mod_pumpbt_device_name),
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                val v = source.link.values
+                val model = listOfNotNull(v.model, v.firmware).joinToString(" · ")
+                if (model.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Text(
+                            model,
+                            Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                StatusChip(status, state, source, now)
+            }
+            val (text, tone) = statusLine(status, state, source, now)
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = toneText(tone),
+                )
+                LinkPill(status == PumpBtLinkStatus.CONNECTED)
             }
             when (status) {
                 PumpBtLinkStatus.WAITING -> {
-                    Text(
-                        stringResource(R.string.mod_pumpbt_link_waiting_hint),
-                        Modifier.padding(top = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    CardHint(stringResource(R.string.mod_pumpbt_link_waiting_hint))
                     // build 15: the pump came only after 4 min and the person removed the pairing
-                    if (source.enabled) InfoLine(stringResource(R.string.mod_pumpbt_link_keep_bond))
+                    if (source.enabled) CardHint(stringResource(R.string.mod_pumpbt_link_keep_bond))
                 }
-                PumpBtLinkStatus.BLUETOOTH_OFF -> Text(
-                    stringResource(R.string.mod_pumpbt_link_bluetooth_off),
-                    Modifier.padding(top = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                PumpBtLinkStatus.BLUETOOTH_OFF -> CardHint(stringResource(R.string.mod_pumpbt_link_bluetooth_off))
                 PumpBtLinkStatus.ERROR -> Text(
                     stringResource(R.string.mod_pumpbt_link_error, source.link.error ?: "—"),
-                    Modifier.padding(top = 12.dp),
+                    Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
-                // PAUSED - the urgent card above says it; PAIRING - the pairing card below
+                // PAUSED - the urgent card above says it; PAIRING - the pairing card above
                 else -> {}
             }
-            if (pump != null) PumpValues(pump, source.link.values, now, PumpBtWindow.valuesFaded(status))
+            if (pump != null) {
+                PumpTable(pump, source.link.values, now, PumpBtWindow.valuesFaded(status))
+            } else {
+                CardHint(stringResource(R.string.mod_carelink_data_none))
+            }
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = actions.onReadAgain, enabled = controls.canReadAgain, modifier = Modifier.weight(1f)) {
+                    Icon(Symbols.RefreshFilled, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.mod_pumpbt_read_now), maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = { if (PumpBtWindow.pairAgainAsks(source)) askPair = true else actions.onStartPairing() },
+                    enabled = controls.canPairAgain,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                ) {
+                    Icon(Symbols.LinkFilled, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.mod_pumpbt_pair_again), maxLines = 1)
+                }
+            }
         }
+    }
+    if (askPair) {
+        AlertDialog(
+            onDismissRequest = { askPair = false },
+            title = { Text(stringResource(R.string.mod_pumpbt_pair_again)) },
+            text = { Text(stringResource(R.string.mod_pumpbt_pair_again_ask)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askPair = false
+                    actions.onStartPairing()
+                }) { Text(stringResource(R.string.mod_pumpbt_pair_again)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { askPair = false }) { Text(stringResource(R.string.mod_pumpbt_cancel)) }
+            },
+        )
     }
 }
 
-private fun linkIcon(status: PumpBtLinkStatus): ImageVector = when (status) {
-    PumpBtLinkStatus.CONNECTED -> Symbols.BluetoothConnectedFilled
-    PumpBtLinkStatus.WAITING, PumpBtLinkStatus.PAIRING -> Symbols.BluetoothSearchingFilled
-    PumpBtLinkStatus.BLUETOOTH_OFF, PumpBtLinkStatus.PAUSED -> Symbols.BluetoothDisabledFilled
-    PumpBtLinkStatus.ERROR -> Symbols.ErrorFilled
-    PumpBtLinkStatus.OFF -> Symbols.BluetoothFilled
+@Composable
+private fun CardHint(text: String) {
+    Text(
+        text,
+        Modifier.padding(top = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
-private fun StatusChip(status: PumpBtLinkStatus, state: PumpBtUiState, source: PumpBtSourceState, now: Long) {
-    val (text, tone) = when (status) {
+private fun statusLine(status: PumpBtLinkStatus, state: PumpBtUiState, source: PumpBtSourceState, now: Long): Pair<String, BtTone> =
+    when (status) {
         PumpBtLinkStatus.CONNECTED -> stringResource(R.string.mod_pumpbt_chip_connected) to BtTone.OK
         PumpBtLinkStatus.WAITING -> {
             val since = PumpBtWindow.waitShownSince(source.waitingSinceMs, state.bluetoothBackAtMs)
             val min = since?.let { PumpBtWindow.waitingMinutes(it, now) } ?: 0
-            stringResource(R.string.mod_pumpbt_chip_waiting, min) to BtTone.WAIT
+            stringResource(R.string.mod_pumpbt_status_waiting, min) to BtTone.WAIT
         }
         PumpBtLinkStatus.BLUETOOTH_OFF -> stringResource(R.string.mod_pumpbt_chip_bluetooth_off) to BtTone.ERROR
         PumpBtLinkStatus.PAUSED -> stringResource(R.string.mod_pumpbt_chip_paused) to BtTone.ERROR
@@ -308,50 +525,66 @@ private fun StatusChip(status: PumpBtLinkStatus, state: PumpBtUiState, source: P
         PumpBtLinkStatus.ERROR -> stringResource(R.string.mod_pumpbt_chip_error) to BtTone.ERROR
         PumpBtLinkStatus.OFF -> stringResource(R.string.mod_pumpbt_chip_off) to BtTone.NEUTRAL
     }
-    val (bg, fg) = toneColors(tone)
-    Surface(shape = RoundedCornerShape(14.dp), color = bg, contentColor = fg) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(fg, CircleShape))
-            Spacer(Modifier.width(6.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+
+/** The Bluetooth mark of the pump card: the glyph and three arcs, lit while the pump is connected. */
+@Composable
+private fun LinkPill(lit: Boolean) {
+    val label = stringResource(R.string.mod_pumpbt_link_shown)
+    Surface(
+        Modifier.semantics { contentDescription = label },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (lit) Symbols.BluetoothConnectedFilled else Symbols.BluetoothFilled,
+                contentDescription = null,
+                Modifier.size(16.dp),
+                tint = if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(2.dp))
+            LinkWaves(lit)
         }
     }
 }
 
-/** One number of the pump card: a big [number] with its [unit], or a [text] (delivery stopped, a temporary basal). */
-private class PumpTile(
-    val label: String,
-    val number: String? = null,
-    val unit: String = "",
-    val text: String? = null,
-    val note: String? = null,
-    val wide: Boolean = false,
-)
+/** One row of the pump card's table: a [value] with its [unit], an optional [note] after it. */
+private class PumpRow(val label: String, val value: String, val unit: String = "", val note: String? = null)
 
 /**
- * The pump's numbers from the kept snapshot (`pump.json`: what the status bar and the watch show): active insulin with
- * its own time when older (critic G2, C-2: older than the plate's 30 min - no number), reservoir in units (no percent:
- * none over Bluetooth - window decision 6), battery, basal or "delivery stopped"; a temporary basal only while it runs,
- * the one the snapshot cannot give a value for (another IDD type) - "running, type N" from the link's values.
+ * The pump's numbers from the kept snapshot (`pump.json`: what the status bar and the watch show) as a table: when
+ * read (time and age); active insulin - the phone's computed number ([ModIobNow], what the always-on display, the
+ * widget and the watch show, with the pump's last reading time once it is old), else the snapshot's by
+ * [PumpBtWindow.iobShown] (older than 30 min - no number); reservoir in units (no percent over Bluetooth - window
+ * decision 6), battery, basal or "delivery stopped"; a temporary basal only while it runs, the one the snapshot cannot
+ * give a value for (another IDD type) - "running, type N" from the link's values.
  */
 @Composable
-private fun PumpValues(pump: PumpNow, values: PumpBtValues, now: Long, faded: Boolean) {
+private fun PumpTable(pump: PumpNow, values: PumpBtValues, now: Long, faded: Boolean) {
     val units = stringResource(R.string.mod_pumpbt_unit_units)
-    val tiles = ArrayList<PumpTile>(5)
-    PumpBtWindow.iobShown(pump, now)?.let { iob ->
-        val label = stringResource(R.string.mod_pumpbt_iob)
-        tiles += when {
-            iob.units == null -> PumpTile(label, text = stringResource(R.string.mod_pumpbt_iob_old, btAge(now, iob.atMs)))
-            iob.ownAge -> PumpTile(label, btUnits(iob.units), units, note = btAge(now, iob.atMs))
-            else -> PumpTile(label, btUnits(iob.units), units)
+    val rows = ArrayList<PumpRow>(6)
+    rows += PumpRow(stringResource(R.string.mod_pumpbt_row_read), btClock(pump.dataAtMs), note = btAge(now, pump.dataAtMs))
+    val iobLabel = stringResource(R.string.mod_pumpbt_iob)
+    val computed = remember(now, pump.dataAtMs) { ModIobNow.at(now) }
+    if (computed != null) {
+        rows += PumpRow(iobLabel, btUnits(computed.units), units, note = if (computed.stale) btClock(computed.lastReadAtMs) else null)
+    } else {
+        PumpBtWindow.iobShown(pump, now)?.let { iob ->
+            rows += when {
+                iob.units == null -> PumpRow(iobLabel, stringResource(R.string.mod_pumpbt_iob_old, btAge(now, iob.atMs)))
+                iob.ownAge -> PumpRow(iobLabel, btUnits(iob.units), units, note = btAge(now, iob.atMs))
+                else -> PumpRow(iobLabel, btUnits(iob.units), units)
+            }
         }
     }
-    pump.reservoirUnits?.let { tiles += PumpTile(stringResource(R.string.mod_pumpbt_reservoir), btUnits(it), units) }
-    pump.batteryPercent?.let { tiles += PumpTile(stringResource(R.string.mod_pumpbt_battery), "$it", "%") }
+    pump.reservoirUnits?.let { rows += PumpRow(stringResource(R.string.mod_pumpbt_reservoir), btUnits(it), units) }
+    pump.batteryPercent?.let { rows += PumpRow(stringResource(R.string.mod_pumpbt_battery), "$it", "%") }
     if (pump.suspended == true) {
-        tiles += PumpTile(stringResource(R.string.mod_pumpbt_basal_now), text = stringResource(R.string.mod_pumpbt_delivery_stopped))
+        rows += PumpRow(stringResource(R.string.mod_pumpbt_basal_now), stringResource(R.string.mod_pumpbt_delivery_stopped))
     } else {
-        pump.basalRate?.let { tiles += PumpTile(stringResource(R.string.mod_pumpbt_basal_now), btUnits(it), stringResource(R.string.mod_pumpbt_unit_units_per_hour)) }
+        pump.basalRate?.let {
+            rows += PumpRow(stringResource(R.string.mod_pumpbt_basal_now), btUnits(it), stringResource(R.string.mod_pumpbt_unit_units_per_hour))
+        }
     }
     val tempPercent = pump.tempBasal?.percent
     val tempRate = pump.tempBasal?.rate
@@ -362,73 +595,47 @@ private fun PumpValues(pump: PumpNow, values: PumpBtValues, now: Long, faded: Bo
         values.tempBasalType != null -> stringResource(R.string.mod_pumpbt_temp_basal_type, "0x%02X".format(values.tempBasalType))
         else -> null
     }
-    tempText?.let { tiles += PumpTile(stringResource(R.string.mod_pumpbt_temp_basal), text = it, wide = true) }
-    if (tiles.isEmpty()) {
-        Text(
-            stringResource(R.string.mod_carelink_data_none),
-            Modifier.padding(top = 12.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
+    tempText?.let { rows += PumpRow(stringResource(R.string.mod_pumpbt_temp_basal), it) }
     Column(
-        Modifier.padding(top = 14.dp).alpha(if (faded) 0.55f else 1f),
+        Modifier.padding(top = 12.dp).alpha(if (faded) 0.55f else 1f),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (row in tiles.filter { !it.wide }.chunked(2)) {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (tile in row) PumpTileView(tile, Modifier.weight(1f).fillMaxHeight())
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+        for (r in rows) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    r.label,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(rowValue(r), textAlign = TextAlign.End, style = MaterialTheme.typography.titleSmall)
             }
         }
-        for (tile in tiles.filter { it.wide }) PumpTileView(tile, Modifier.fillMaxWidth())
     }
 }
 
+/** "1,35 U", "12:03 · 2 min ago": the number in the title style, the unit and the note quieter. */
 @Composable
-private fun PumpTileView(tile: PumpTile, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(tile.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (tile.number != null) {
-                Row {
-                    Text(tile.number, Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall)
-                    if (tile.unit.isNotEmpty()) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            tile.unit,
-                            Modifier.alignByBaseline(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                Text(tile.text ?: "", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            tile.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
+private fun rowValue(r: PumpRow): AnnotatedString {
+    val quiet = SpanStyle(
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.Normal,
+        fontSize = MaterialTheme.typography.bodySmall.fontSize,
+    )
+    return buildAnnotatedString {
+        append(r.value)
+        if (r.unit.isNotEmpty()) withStyle(quiet) { append(" " + r.unit) }
+        r.note?.let { withStyle(quiet) { append(" · $it") } }
     }
 }
 
-/** A quiet line with an info mark: what not to do while waiting. */
-@Composable
-private fun InfoLine(text: String) {
-    Row(Modifier.padding(top = 8.dp)) {
-        Icon(Symbols.InfoFilled, contentDescription = null, Modifier.size(18.dp).padding(top = 1.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A notice under the pump card: amber with a warning mark - seen, but not alarming. */
+/** A notice: amber with a warning mark - seen, but not alarming. */
 @Composable
 private fun NoticeCard(text: String) {
     val (bg, fg) = toneColors(BtTone.WAIT)
-    Spacer(Modifier.height(8.dp))
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
-        Row(Modifier.padding(12.dp)) {
+        Row(Modifier.padding(14.dp)) {
             Icon(Symbols.WarningFilled, contentDescription = null, Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium)
@@ -436,39 +643,9 @@ private fun NoticeCard(text: String) {
     }
 }
 
-/**
- * Under the pump card: "Permanent operation" (the switch while it is on - the wizard's PAIRED step turns it on), its
- * warnings, the pairing again or the lost bond, the installed app whose server held the pump, and the warnings about
- * the pump's records (clock, future records, boluses without a result).
- */
-@Composable
-private fun StateCards(state: PumpBtUiState, source: PumpBtSourceState, controls: PumpBtControls, actions: PumpBtScreenActions, now: Long) {
-    if (source.enabled) {
-        Spacer(Modifier.height(12.dp))
-        MasterSwitchCard(
-            title = stringResource(R.string.mod_pumpbt_permanent),
-            subtitle = stringResource(R.string.mod_pumpbt_permanent_on),
-            checked = true,
-            onCheckedChange = { want -> if (!want) actions.onPermanent(false) },
-            icon = Symbols.SyncFilled,
-        )
-        if (!source.sensorBluetooth) NoticeCard(stringResource(R.string.mod_pumpbt_sensor_bluetooth_off))
-    }
-    if (source.memoryLoadFailed) NoticeCard(stringResource(R.string.mod_pumpbt_memory_load_failed))
-    if (PumpBtWindow.pairAgainShown(source)) {
-        PairingAgainCard(state, source, actions)
-    } else if (PumpBtWindow.bondAdvice(source)) {
-        BondLostCard(state, source, controls, actions, now)
-    }
-    // the urgent card already names the deep sleeping apps (build 19)
-    if (PumpBtWindow.foreignAppHint(source) && !PumpBtWindow.frontCard(source)) BtHint(stringResource(R.string.mod_pumpbt_foreign_app_hint), Modifier.padding(top = 8.dp))
-    for (w in PumpBtWindow.warnings(source.warnings)) NoticeCard(warningText(w))
-}
-
 /** The urgent red card: a warning mark, its title, the text with the first sentence bold, a red main button. */
 @Composable
-private fun UrgentCard(title: String, top: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    Spacer(Modifier.height(if (top) 8.dp else 12.dp))
+private fun UrgentCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -515,12 +692,12 @@ private fun UrgentButton(text: String, onClick: () -> Unit, enabled: Boolean = t
  * "Turn Bluetooth off and on now" (build 17, texts of build 19): another app's Bluetooth server lies in front of ours,
  * the paired pump is not called - but it may still connect any minute (the phone's own connectable advertisement, 28.11)
  * and the phone would erase the pairing, so the card says that honestly. Bluetooth settings (off and on clears it), or -
- * after a warning - call the pump anyway. Above the pump card: it is the first thing to do.
+ * after a warning - call the pump anyway. At the top of the window: it is the first thing to do.
  */
 @Composable
-private fun ForeignServerCard(actions: PumpBtScreenActions, top: Boolean) {
+private fun ForeignServerCard(actions: PumpBtScreenActions) {
     var ask by rememberSaveable { mutableStateOf(false) }
-    UrgentCard(stringResource(R.string.mod_pumpbt_front_title), top) {
+    UrgentCard(stringResource(R.string.mod_pumpbt_front_title)) {
         Text(firstSentenceBold(stringResource(R.string.mod_pumpbt_front_text)), style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(4.dp))
         UrgentButton(stringResource(R.string.mod_pumpbt_front_settings), actions.onBluetoothSettings)
@@ -565,7 +742,7 @@ internal fun turnOnHintText(hint: PumpBtTurnOnHint): String = when (hint) {
  */
 @Composable
 private fun BondLostCard(state: PumpBtUiState, source: PumpBtSourceState, controls: PumpBtControls, actions: PumpBtScreenActions, now: Long) {
-    UrgentCard(stringResource(R.string.mod_pumpbt_bond_lost_title), top = false) {
+    UrgentCard(stringResource(R.string.mod_pumpbt_bond_lost_title)) {
         if (PumpBtWindow.heldBondLoss(source, now)) {
             val why = if (source.link.heldBondLossOurFirst) R.string.mod_pumpbt_bond_lost_slow else R.string.mod_pumpbt_bond_lost_held
             Text(firstSentenceBold(stringResource(why)), style = MaterialTheme.typography.bodyMedium)
@@ -591,7 +768,7 @@ private val shownSaver = listSaver<List<BackfillItem>, Any>(
  */
 @Composable
 private fun BackfillSection(card: BackfillCard, actions: PumpBtScreenActions) {
-    SectionLabel(stringResource(R.string.mod_pumpbt_section_backfill))
+    SectionLabel(stringResource(R.string.mod_pumpbt_section_backfill), topPadding = 4.dp)
     val current = remember(card) { PumpBtWindow.cardItems(card) }
     var shown by rememberSaveable(stateSaver = shownSaver) { mutableStateOf(current) }
     // the press waiting for the source: when (wall clock), and the keys "Write" passed (null - "Do not write old ones")
@@ -614,55 +791,63 @@ private fun BackfillSection(card: BackfillCard, actions: PumpBtScreenActions) {
     }
     val answer = if (pendingAt != null) PumpBtAnswer.WAITING else PumpBtAnswer.NONE
     val changed = PumpBtWindow.listChanged(shown, current)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BtBody(stringResource(R.string.mod_pumpbt_backfill_found, card.bolusesBefore, card.mealsBefore))
-        BtBody(stringResource(R.string.mod_pumpbt_backfill_in_journal, card.alreadyInJournal))
-        if (shown.isEmpty()) {
-            BtBody(stringResource(R.string.mod_pumpbt_backfill_nothing))
-        } else {
-            BtBody(stringResource(R.string.mod_pumpbt_backfill_to_write, shown.size))
-            Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (item in shown) {
-                    val amounts = listOfNotNull(
-                        item.units?.let { stringResource(R.string.mod_pumpbt_units, btUnits(it)) },
-                        item.grams?.let { stringResource(R.string.mod_pumpbt_grams, btUnits(it)) },
-                    )
-                    Text(
-                        (listOf(btDateTime(item.atMs)) + amounts).joinToString("  "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = FontFamily.Monospace,
-                    )
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BtBody(stringResource(R.string.mod_pumpbt_backfill_found, card.bolusesBefore, card.mealsBefore))
+                BtBody(stringResource(R.string.mod_pumpbt_backfill_in_journal, card.alreadyInJournal))
+                if (shown.isEmpty()) {
+                    BtBody(stringResource(R.string.mod_pumpbt_backfill_nothing))
+                } else {
+                    BtBody(stringResource(R.string.mod_pumpbt_backfill_to_write, shown.size))
+                    Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (item in shown) {
+                            val amounts = listOfNotNull(
+                                item.units?.let { stringResource(R.string.mod_pumpbt_units, btUnits(it)) },
+                                item.grams?.let { stringResource(R.string.mod_pumpbt_grams, btUnits(it)) },
+                            )
+                            Text(
+                                (listOf(btDateTime(item.atMs)) + amounts).joinToString("  "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                }
+                if (card.oldNotFound > 0) BtBody(stringResource(R.string.mod_pumpbt_backfill_old_not_found, card.oldNotFound))
+                if (card.mealsNotWritten > 0) BtBody(stringResource(R.string.mod_pumpbt_backfill_meals_not_written, card.mealsNotWritten))
+                BtHint(stringResource(R.string.mod_pumpbt_backfill_hint))
+            }
+            if (note == PumpBtAnswer.REJECTED) BtWarning(stringResource(R.string.mod_pumpbt_backfill_rejected))
+            if (note == PumpBtAnswer.NOT_TAKEN) BtWarning(stringResource(R.string.mod_pumpbt_backfill_not_taken))
+            if (changed) {
+                BtWarning(stringResource(R.string.mod_pumpbt_backfill_changed))
+                Spacer(Modifier.padding(top = 4.dp))
+                OutlinedButton(onClick = {
+                    shown = current
+                    note = null
+                }) { Text(stringResource(R.string.mod_pumpbt_backfill_show_new)) }
+            }
+            Spacer(Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val keys = PumpBtWindow.shownKeys(shown)
+                        note = null
+                        pendingWrite = ArrayList(keys)
+                        pendingAt = System.currentTimeMillis()
+                        actions.onWriteBackfill(keys)
+                    },
+                    enabled = PumpBtWindow.canWrite(shown, current, answer),
+                ) { Text(stringResource(R.string.mod_pumpbt_backfill_write)) }
+                OutlinedButton(onClick = { askDecline = true }, enabled = answer != PumpBtAnswer.WAITING) {
+                    Text(stringResource(R.string.mod_pumpbt_backfill_decline))
                 }
             }
-        }
-        if (card.oldNotFound > 0) BtBody(stringResource(R.string.mod_pumpbt_backfill_old_not_found, card.oldNotFound))
-        if (card.mealsNotWritten > 0) BtBody(stringResource(R.string.mod_pumpbt_backfill_meals_not_written, card.mealsNotWritten))
-        BtHint(stringResource(R.string.mod_pumpbt_backfill_hint))
-    }
-    if (note == PumpBtAnswer.REJECTED) BtWarning(stringResource(R.string.mod_pumpbt_backfill_rejected))
-    if (note == PumpBtAnswer.NOT_TAKEN) BtWarning(stringResource(R.string.mod_pumpbt_backfill_not_taken))
-    if (changed) {
-        BtWarning(stringResource(R.string.mod_pumpbt_backfill_changed))
-        Spacer(Modifier.padding(top = 4.dp))
-        OutlinedButton(onClick = {
-            shown = current
-            note = null
-        }) { Text(stringResource(R.string.mod_pumpbt_backfill_show_new)) }
-    }
-    Spacer(Modifier.padding(top = 8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = {
-                val keys = PumpBtWindow.shownKeys(shown)
-                note = null
-                pendingWrite = ArrayList(keys)
-                pendingAt = System.currentTimeMillis()
-                actions.onWriteBackfill(keys)
-            },
-            enabled = PumpBtWindow.canWrite(shown, current, answer),
-        ) { Text(stringResource(R.string.mod_pumpbt_backfill_write)) }
-        OutlinedButton(onClick = { askDecline = true }, enabled = answer != PumpBtAnswer.WAITING) {
-            Text(stringResource(R.string.mod_pumpbt_backfill_decline))
         }
     }
     if (askDecline) {
@@ -686,10 +871,122 @@ private fun BackfillSection(card: BackfillCard, actions: PumpBtScreenActions) {
     }
 }
 
-/** The source's status (in the diagnostics): last reading and what the journal did with it, the history memory, counters. */
 @Composable
-private fun DataSection(source: PumpBtSourceState) {
-    SectionLabel(stringResource(R.string.mod_pumpbt_section_data))
+private fun warningText(w: PumpWarning): String = when (w) {
+    PumpWarning.CLOCK_DRIFT -> stringResource(R.string.mod_pumpbt_warning_clock_drift)
+    PumpWarning.FUTURE_EVENT -> stringResource(R.string.mod_pumpbt_warning_future)
+    PumpWarning.NO_RESULT_BOLUS -> stringResource(R.string.mod_pumpbt_warning_no_result)
+    PumpWarning.HELD_BOLUS -> stringResource(R.string.mod_pumpbt_warning_held)
+    PumpWarning.UNPAIRED_MEAL -> stringResource(R.string.mod_pumpbt_warning_unpaired_meal)
+}
+
+/** The warnings before the first pairing under the window's "?" (the same rows; nothing written). */
+@Composable
+private fun HelpPage(onBack: () -> Unit) {
+    PumpBtPageScaffold(stringResource(R.string.mod_pumpbt_wizard_warnings_title), onBack) {
+        Text(
+            stringResource(R.string.mod_pumpbt_wiz_warnings_sub),
+            Modifier.padding(start = 4.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        WarningRows()
+    }
+}
+
+/**
+ * The key database page: loaded (CRC) or not, the last failure, "Download key database" and "Load from file" (the
+ * wizard downloads it by itself).
+ */
+@Composable
+private fun KeysPage(state: PumpBtUiState, actions: PumpBtScreenActions, onBack: () -> Unit) {
+    PumpBtPageScaffold(stringResource(R.string.mod_pumpbt_wizard_key_title), onBack) {
+        val crc = state.keyCrc
+        val line = when {
+            state.keyLoading -> stringResource(R.string.mod_pumpbt_key_loading)
+            crc != null -> stringResource(R.string.mod_pumpbt_key_loaded, crc)
+            else -> stringResource(R.string.mod_pumpbt_key_not_loaded)
+        }
+        SettingsItem(title = line, icon = Symbols.KeyFilled, iconTint = MaterialTheme.colorScheme.primary, position = CardPosition.SINGLE)
+        keyFailureText(state)?.let { BtWarning(it) }
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = actions.onDownloadKey, enabled = !state.keyLoading, modifier = Modifier.fillMaxWidth()) {
+            Icon(Symbols.DownloadFilled, contentDescription = null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.mod_pumpbt_download_key))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = actions.onLoadKeyFile, enabled = !state.keyLoading, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.mod_pumpbt_load_key_file))
+        }
+        BtHint(stringResource(R.string.mod_pumpbt_key_needs_internet), Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp))
+    }
+}
+
+/**
+ * The link journal page: the status card (like upstream's Nightscout status: the stage, the name on the pump, the last
+ * problem, the last returns, the journal data and counters), the link's own buttons by [PumpBtControls] (the trial's
+ * "Wait for the pump" and "Stop" with the source off, "Cancel pairing", "Read again"), the values the link read without
+ * repeating the pump card (model, firmware, serial number, the last history records), the detailed journal, Share,
+ * Clear, and the journal's last lines at the bottom, newest first.
+ */
+@Composable
+private fun JournalPage(
+    step: PumpBtWizardStep,
+    state: PumpBtUiState,
+    source: PumpBtSourceState,
+    controls: PumpBtControls,
+    lines: List<String>,
+    actions: PumpBtScreenActions,
+    onBack: () -> Unit,
+) {
+    PumpBtPageScaffold(stringResource(R.string.mod_pumpbt_journal_page), onBack) {
+        StatusCard(state, source)
+        // before the warnings are accepted nothing starts a link (decision 14)
+        if (step != PumpBtWizardStep.WARNINGS) LinkButtons(controls, actions)
+        ValuesSection(source.link.values)
+        // the journal's switch, Share and Clear write the link state: not before the warnings (critic G2, N-2)
+        if (step != PumpBtWizardStep.WARNINGS) JournalSection(lines, source, actions)
+    }
+}
+
+/** The status card of the journal page. */
+@Composable
+private fun StatusCard(state: PumpBtUiState, source: PumpBtSourceState) {
+    val link = source.link
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.mod_pumpbt_status), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.mod_pumpbt_stage, stageText(link.stage, link)), style = MaterialTheme.typography.titleMedium)
+            val rows = ArrayList<String>(16)
+            if (state.advertisedName.isNotEmpty()) rows += stringResource(R.string.mod_pumpbt_name_on_pump, state.advertisedName)
+            link.lastProblem?.let { problem ->
+                rows += stringResource(R.string.mod_pumpbt_last_problem, listOfNotNull(link.lastProblemAtMs?.let(::btTime), problem).joinToString(" "))
+            }
+            link.furthestStage?.let { rows += stringResource(R.string.mod_pumpbt_furthest_stage, stageText(it, link)) }
+            if (link.returns.isNotEmpty()) {
+                rows += stringResource(R.string.mod_pumpbt_returns_title)
+                for (r in link.returns) rows += returnedText(r)
+            }
+            if (PumpBtWindow.dataShown(source)) rows += dataRows(source)
+            for (r in rows) StatusLine(r)
+            if (link.stage == PumpBtStage.LOST) StatusLine(stringResource(R.string.mod_pumpbt_lost_hint))
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The source's status: last reading and what the journal did with it, the history memory, counters. */
+@Composable
+private fun dataRows(source: PumpBtSourceState): List<String> {
     val rows = ArrayList<String>(10)
     val at = source.lastCycleAtMs
     rows += if (at == null) {
@@ -709,7 +1006,7 @@ private fun DataSection(source: PumpBtSourceState) {
     if (source.records > 0) rows += stringResource(R.string.mod_pumpbt_records_saved, source.records)
     if (source.enabled && source.backfill == BackfillState.NOT_READY) rows += stringResource(R.string.mod_pumpbt_first_read_pending)
     for ((count, n) in PumpBtWindow.counts(source.counters)) rows += countText(count, n)
-    BtRows(rows)
+    return rows
 }
 
 @Composable
@@ -723,80 +1020,10 @@ private fun countText(count: PumpBtCount, n: Long): String = when (count) {
     PumpBtCount.UNDATED -> stringResource(R.string.mod_pumpbt_count_undated, n)
 }
 
+/** The link's own buttons on the journal page, by [PumpBtControls] as before. */
 @Composable
-private fun warningText(w: PumpWarning): String = when (w) {
-    PumpWarning.CLOCK_DRIFT -> stringResource(R.string.mod_pumpbt_warning_clock_drift)
-    PumpWarning.FUTURE_EVENT -> stringResource(R.string.mod_pumpbt_warning_future)
-    PumpWarning.NO_RESULT_BOLUS -> stringResource(R.string.mod_pumpbt_warning_no_result)
-    PumpWarning.HELD_BOLUS -> stringResource(R.string.mod_pumpbt_warning_held)
-    PumpWarning.UNPAIRED_MEAL -> stringResource(R.string.mod_pumpbt_warning_unpaired_meal)
-}
-
-/**
- * "Diagnostics" (folded, one row): the journal data (last reading, history memory, counters), the link's stage, the
- * name on the pump, the last problem, returns, the trial's buttons ("Wait for the pump", "Stop" - with the source off),
- * "Read again", "Pair again", "Cancel pairing", the key database, the values the link read (model, firmware, serial
- * number) and the link journal.
- */
-@Composable
-private fun DiagnosticsSection(
-    step: PumpBtWizardStep,
-    state: PumpBtUiState,
-    source: PumpBtSourceState,
-    controls: PumpBtControls,
-    journal: List<String>,
-    actions: PumpBtScreenActions,
-) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Spacer(Modifier.height(24.dp))
-    SettingsItem(
-        title = stringResource(R.string.mod_pumpbt_section_diagnostics),
-        subtitle = stringResource(R.string.mod_pumpbt_diagnostics_hint),
-        icon = Symbols.BugReportFilled,
-        position = CardPosition.SINGLE,
-        onClick = { open = !open },
-        trailingContent = {
-            Icon(
-                if (open) Symbols.ExpandLessFilled else Symbols.ExpandMoreFilled,
-                contentDescription = stringResource(if (open) R.string.mod_pumpbt_diagnostics_hide else R.string.mod_pumpbt_diagnostics_show),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-    )
-    if (!open) return
-    if (PumpBtWindow.dataShown(source)) DataSection(source)
-    LinkRows(state, source)
-    // before the warnings are accepted nothing starts a link (decision 14)
-    if (step != PumpBtWizardStep.WARNINGS) {
-        DiagnosticsButtons(controls, actions)
-        KeyRows(state, actions)
-    }
-    ValuesSection(source.link.values)
-    // the probe's switches write the link state too: not before the warnings
-    if (step != PumpBtWizardStep.WARNINGS) ProbeSection(source.probeEarlyClient, actions)
-    // the journal's switch, Share and Clear write the link state: not before the warnings (critic G2, N-2)
-    if (step != PumpBtWizardStep.WARNINGS) JournalSection(journal, source, actions)
-}
-
-/**
- * The link probe (builds 24-26, "the phone forgets the pump"): the hint tells that the long signal-loss timeout is asked
- * always; one switch, off by default (the signal level during the pump's walk); the journal tells the rest.
- */
-@Composable
-private fun ProbeSection(earlyClient: Boolean, actions: PumpBtScreenActions) {
-    SectionLabel(stringResource(R.string.mod_pumpbt_section_probe))
-    BtHint(stringResource(R.string.mod_pumpbt_probe_hint))
-    SettingsSwitchItem(
-        title = stringResource(R.string.mod_pumpbt_probe_early),
-        subtitle = stringResource(R.string.mod_pumpbt_probe_early_hint),
-        checked = earlyClient,
-        onCheckedChange = actions.onProbeEarlyClient,
-    )
-}
-
-@Composable
-private fun DiagnosticsButtons(controls: PumpBtControls, actions: PumpBtScreenActions) {
-    Spacer(Modifier.padding(top = 12.dp))
+private fun LinkButtons(controls: PumpBtControls, actions: PumpBtScreenActions) {
+    Spacer(Modifier.height(12.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (controls.trialButtons) {
             OutlinedButton(onClick = actions.onWaitForPump, enabled = controls.canStart, modifier = Modifier.fillMaxWidth()) {
@@ -806,9 +1033,6 @@ private fun DiagnosticsButtons(controls: PumpBtControls, actions: PumpBtScreenAc
         } else {
             // the watchdog would start a stopped link again: the link stops only with permanent operation off
             BtHint(stringResource(R.string.mod_pumpbt_stop_by_switch))
-        }
-        OutlinedButton(onClick = actions.onStartPairing, enabled = controls.canPairAgain, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.mod_pumpbt_pair_again))
         }
         if (controls.canCancelPairing) {
             OutlinedButton(onClick = actions.onCancelPairing, modifier = Modifier.fillMaxWidth()) {
@@ -822,54 +1046,6 @@ private fun DiagnosticsButtons(controls: PumpBtControls, actions: PumpBtScreenAc
             }
             OutlinedButton(onClick = actions.onReadAgain, enabled = controls.canReadAgain) { Text(stringResource(R.string.mod_pumpbt_read_again)) }
         }
-    }
-}
-
-@Composable
-private fun LinkRows(state: PumpBtUiState, source: PumpBtSourceState) {
-    val link = source.link
-    Spacer(Modifier.padding(top = 8.dp))
-    val rows = ArrayList<String>(4)
-    rows += stringResource(R.string.mod_pumpbt_stage, stageText(link.stage, link))
-    if (state.advertisedName.isNotEmpty()) rows += stringResource(R.string.mod_pumpbt_name_on_pump, state.advertisedName)
-    link.lastProblem?.let { problem ->
-        rows += stringResource(R.string.mod_pumpbt_last_problem, listOfNotNull(link.lastProblemAtMs?.let(::btTime), problem).joinToString(" "))
-    }
-    link.furthestStage?.let { rows += stringResource(R.string.mod_pumpbt_furthest_stage, stageText(it, link)) }
-    BtRows(rows)
-    if (link.stage == PumpBtStage.LOST) BtHint(stringResource(R.string.mod_pumpbt_lost_hint), Modifier.padding(top = 4.dp))
-    if (link.returns.isNotEmpty()) {
-        Spacer(Modifier.padding(top = 8.dp))
-        Text(stringResource(R.string.mod_pumpbt_returns_title), style = MaterialTheme.typography.bodyMedium)
-        BtRows(
-            link.returns.map { r ->
-                val sec = r.afterMs / 1000
-                stringResource(
-                    R.string.mod_pumpbt_returned,
-                    btTime(r.lostAtMs),
-                    stringResource(R.string.mod_pumpbt_duration, (sec / 60).toInt(), (sec % 60).toInt()),
-                )
-            },
-        )
-    }
-}
-
-/** The key database: loaded (CRC) or not, the last failure, "Load from file" (the wizard downloads it by itself). */
-@Composable
-private fun KeyRows(state: PumpBtUiState, actions: PumpBtScreenActions) {
-    Spacer(Modifier.padding(top = 12.dp))
-    val crc = state.keyCrc
-    val line = when {
-        state.keyLoading -> stringResource(R.string.mod_pumpbt_key_loading)
-        crc != null -> stringResource(R.string.mod_pumpbt_key_loaded, crc)
-        else -> stringResource(R.string.mod_pumpbt_key_not_loaded)
-    }
-    SettingsItem(title = line, position = CardPosition.SINGLE)
-    keyFailureText(state)?.let { BtWarning(it) }
-    Spacer(Modifier.padding(top = 8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = actions.onDownloadKey, enabled = !state.keyLoading) { Text(stringResource(R.string.mod_pumpbt_download_key)) }
-        OutlinedButton(onClick = actions.onLoadKeyFile, enabled = !state.keyLoading) { Text(stringResource(R.string.mod_pumpbt_load_key_file)) }
     }
 }
 
@@ -904,29 +1080,18 @@ private fun stageText(stage: PumpBtStage, link: PumpBtLinkState): String = when 
     PumpBtStage.STOPPED -> stringResource(R.string.mod_pumpbt_stage_stopped)
 }
 
-/** What the link read (process memory): model, firmware, serial number, numbers, the last history records. */
+/**
+ * What the link read (process memory) and the pump card does not show: model, firmware, serial number, the last
+ * history records.
+ */
 @Composable
 private fun ValuesSection(v: PumpBtValues) {
     val none = stringResource(R.string.mod_pumpbt_not_read)
     SectionLabel(stringResource(R.string.mod_pumpbt_section_values, v.readAtMs?.let(::btTime) ?: none))
-    val temp = when {
-        // a temp basal in percent is shown as percent, never as units per hour
-        v.tempBasalPercent != null -> tempValue(stringResource(R.string.mod_pumpbt_percent, v.tempBasalPercent), v.tempBasalRemainingMin)
-        v.tempBasalUnitsPerHour != null ->
-            tempValue(stringResource(R.string.mod_pumpbt_units_per_hour, btUnits(v.tempBasalUnitsPerHour)), v.tempBasalRemainingMin)
-        v.tempBasalType != null -> stringResource(R.string.mod_pumpbt_temp_basal_type, "0x%02X".format(v.tempBasalType))
-        v.basalRead -> stringResource(R.string.mod_pumpbt_none)
-        else -> none
-    }
     val rows = listOf(
         stringResource(R.string.mod_pumpbt_model) to (v.model ?: none),
         stringResource(R.string.mod_pumpbt_firmware) to (v.firmware ?: none),
         stringResource(R.string.mod_pumpbt_serial) to (v.serial ?: none),
-        stringResource(R.string.mod_pumpbt_iob) to (v.iobUnits?.let { stringResource(R.string.mod_pumpbt_units, btUnits(it)) } ?: none),
-        stringResource(R.string.mod_pumpbt_reservoir) to (v.reservoirUnits?.let { stringResource(R.string.mod_pumpbt_units, btUnits(it)) } ?: none),
-        stringResource(R.string.mod_pumpbt_battery) to (v.batteryPercent?.let { stringResource(R.string.mod_pumpbt_percent, it) } ?: none),
-        stringResource(R.string.mod_pumpbt_basal_now) to (v.basalUnitsPerHour?.let { stringResource(R.string.mod_pumpbt_units_per_hour, btUnits(it)) } ?: none),
-        stringResource(R.string.mod_pumpbt_temp_basal) to temp,
     )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         rows.forEachIndexed { i, (title, value) ->
@@ -934,7 +1099,7 @@ private fun ValuesSection(v: PumpBtValues) {
         }
     }
     Spacer(Modifier.padding(top = 12.dp))
-    Text(stringResource(R.string.mod_pumpbt_history), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    Text(stringResource(R.string.mod_pumpbt_history), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
     if (v.history.isEmpty()) {
         Text(none, style = MaterialTheme.typography.bodyMedium)
     } else {
@@ -959,25 +1124,33 @@ private fun JournalSection(lines: List<String>, source: PumpBtSourceState, actio
         subtitle = stringResource(R.string.mod_pumpbt_verbose_hint),
         checked = source.verbose,
         onCheckedChange = actions.onVerbose,
+        icon = Symbols.BugReportFilled,
     )
-    Spacer(Modifier.padding(top = 8.dp))
-    if (lines.isEmpty()) {
-        Text(stringResource(R.string.mod_pumpbt_journal_empty), style = MaterialTheme.typography.bodyMedium)
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            for (line in lines) {
-                Text(line, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    Spacer(Modifier.padding(top = 8.dp))
     var askClear by rememberSaveable { mutableStateOf(false) }
     var askShare by rememberSaveable { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { if (PumpBtWindow.shareWarning(source)) askShare = true else actions.onShareJournal() }) {
-            Text(stringResource(R.string.mod_pumpbt_share_journal))
+    Spacer(Modifier.height(12.dp))
+    FilledTonalButton(
+        onClick = { if (PumpBtWindow.shareWarning(source)) askShare = true else actions.onShareJournal() },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Icon(Symbols.ShareFilled, contentDescription = null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.mod_pumpbt_share_journal))
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = { askClear = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.mod_pumpbt_clear_journal)) }
+    Spacer(Modifier.height(12.dp))
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (lines.isEmpty()) {
+                Text(stringResource(R.string.mod_pumpbt_journal_empty), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                // newest first, as in the mock-up: what just happened sits right under the buttons
+                for (line in lines.asReversed()) {
+                    Text(line, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
-        OutlinedButton(onClick = { askClear = true }) { Text(stringResource(R.string.mod_pumpbt_clear_journal)) }
     }
     if (askShare) {
         AlertDialog(
@@ -1017,13 +1190,6 @@ private fun JournalSection(lines: List<String>, source: PumpBtSourceState, actio
 // MARK: - Helpers of the window's sections
 
 @Composable
-internal fun BtRows(rows: List<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        rows.forEachIndexed { i, r -> SettingsItem(title = r, position = btPosition(i, rows.size)) }
-    }
-}
-
-@Composable
 internal fun BtHint(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -1046,10 +1212,13 @@ internal fun btPosition(i: Int, n: Int): CardPosition = when {
 }
 
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val dateTimeFormat = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 private val dateTimeSecondsFormat = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
 
 private fun btTime(ms: Long): String = timeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+private fun btClock(ms: Long): String = clockFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 private fun btDateTime(ms: Long): String = dateTimeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
