@@ -10,7 +10,10 @@ import org.json.JSONObject
 import tk.glucodata.mod.pumpbt.core.BolusEvent
 import tk.glucodata.mod.pumpbt.core.PumpEvent
 
-/** JugglucoNGmod: the pump window's choice of how active insulin is computed (file `mod_iob_settings`). */
+/**
+ * JugglucoNGmod: the pump window's choices of active insulin (file `mod_iob_settings`): how it is computed and the active
+ * insulin time set as on the pump.
+ */
 class ModIobSettings(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -22,9 +25,20 @@ class ModIobSettings(context: Context) {
             prefs.edit().putString(KEY_MODE, if (value == ModIobMode.APP) APP else PUMP).apply()
         }
 
+    /**
+     * The active insulin time set as on the pump, minutes (2:00-8:00 by 15 min); [ModIobCalc.DIA_DEFAULT] (5:00) until
+     * one is set or when the saved one is not a time the pump can hold (the owner's decision 02.12).
+     */
+    var diaMinutes: Int
+        get() = ModIobCalc.validDia(prefs.getInt(KEY_DIA, ModIobCalc.DIA_DEFAULT)) ?: ModIobCalc.DIA_DEFAULT
+        set(value) {
+            prefs.edit().putInt(KEY_DIA, ModIobCalc.validDia(value) ?: ModIobCalc.DIA_DEFAULT).apply()
+        }
+
     companion object {
         const val PREFS = "mod_iob_settings"
         const val KEY_MODE = "mode"
+        const val KEY_DIA = "dia_minutes"
         private const val PUMP = "pump"
         private const val APP = "app"
     }
@@ -32,13 +46,15 @@ class ModIobSettings(context: Context) {
 
 /**
  * What the phone keeps of the pump's active insulin: its numbers of the last [ModIobReadings.KEEP_MS] ([readings], by
- * time), the active insulin time found from them ([diaMinutes], null - not yet) and when the pump source was last turned
- * off ([clearedAtMs]: a reading not later than it is not shown).
+ * time), the active insulin time found from them ([fittedDia], null - not yet; only a hint since 02.12), when the pump
+ * source was last turned off ([clearedAtMs]: a reading not later than it is not shown) and the self-check of the set
+ * time ([check], null - none yet).
  */
 internal data class ModIobSaved(
     val readings: List<ModPumpReading> = emptyList(),
-    val diaMinutes: Int? = null,
+    val fittedDia: Int? = null,
     val clearedAtMs: Long? = null,
+    val check: ModIobCheck? = null,
 )
 
 /**
@@ -79,8 +95,13 @@ internal class ModIobStore(private val file: File) {
             put("readings", JSONArray().apply {
                 s.readings.forEach { put(JSONArray().put(it.atMs).put(it.units)) }
             })
-            putOpt("dia", s.diaMinutes)
+            putOpt("dia", s.fittedDia)
             putOpt("clearedAt", s.clearedAtMs)
+            s.check?.let { c ->
+                put("check", JSONArray().put(c.forDia).put(c.misses).put(c.matches).put(c.failed).apply {
+                    c.judgedAtMs?.let { at -> put(at) }
+                })
+            }
         }
 
         /** Throws on what it cannot read: the caller takes the file as empty. */
@@ -95,9 +116,23 @@ internal class ModIobStore(private val file: File) {
             val cleared = if (o.has("clearedAt") && !o.isNull("clearedAt")) o.getLong("clearedAt") else null
             return ModIobSaved(
                 readings,
-                dia?.takeIf { it in ModIobCalc.DIA_MIN..ModIobCalc.DIA_MAX },
+                ModIobCalc.validDia(dia),
                 cleared,
+                check(o.optJSONArray("check")),
             )
+        }
+
+        /** The self-check as kept (added 02.12; a file of build 28 has none); what it cannot read - none. */
+        private fun check(a: JSONArray?): ModIobCheck? = try {
+            a?.let {
+                val dia = ModIobCalc.validDia(it.getInt(0)) ?: return@let null
+                val misses = it.getInt(1)
+                val matches = it.getInt(2)
+                val judgedAt = if (it.length() > 4 && !it.isNull(4)) it.getLong(4) else null
+                if (misses < 0 || matches < 0) null else ModIobCheck(dia, misses, matches, it.getBoolean(3), judgedAt)
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 }
@@ -165,6 +200,24 @@ internal object ModIobPumpDoses {
         val extended = (b.programmedExtendedUnits ?: b.deliveredExtendedUnits ?: 0.0) > 0.0
         return if (minutes != null && extended) minutes * 60_000L else (units * MS_PER_UNIT).toLong()
     }
+
+    /** A journal dose this close to a pump bolus (before its start or after its end) may be a copy of it. */
+    const val COPY_WINDOW_MS = 2 * 60_000L
+
+    /** ... with the same dose within this (units; the pump's smallest step is 0.025 U, the journal keeps a float). */
+    const val COPY_UNITS = 0.05
+
+    /**
+     * A journal insulin dose of [units] at [atMs] that is not a pump row repeats one of the pump's boluses [pump]: the
+     * same dose within [COPY_UNITS] from [COPY_WINDOW_MS] before its start to [COPY_WINDOW_MS] after its end (the same
+     * bolus typed in by hand, or come from Nightscout or Clone under another key; the owner's word 02.12). It is then not
+     * counted: the pump's own row and number hold it already.
+     */
+    fun isCopy(atMs: Long, units: Double, pump: List<ModPumpDose>): Boolean =
+        units.isFinite() && units > 0.0 && pump.any { d ->
+            kotlin.math.abs(d.units - units) <= COPY_UNITS + 1e-6 &&
+                atMs >= d.startMs - COPY_WINDOW_MS && atMs <= d.endMs + COPY_WINDOW_MS
+        }
 
     /** From when every bolus is known: the oldest event's time in [zone]; null - no events. */
     fun knownSince(events: List<PumpEvent>, zone: ZoneId): Long? =

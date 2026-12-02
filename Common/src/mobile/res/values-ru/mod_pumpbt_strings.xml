@@ -170,6 +170,8 @@
     <string name="mod_pumpbt_section_diagnostics">Диагностика</string>
 
     <string name="mod_pumpbt_iob_old">старше 30 мин (%1$s) — смотрите на помпе</string>
+    <!-- режим «по инсулину из приложения»: число журнала под числом самой помпы (02.12) -->
+    <string name="mod_pumpbt_iob_app">По приложению</string>
     <string name="mod_pumpbt_download_key">Скачать базу ключей</string>
 
     <string name="mod_pumpbt_front_title">Выключите и включите Bluetooth сейчас</string>

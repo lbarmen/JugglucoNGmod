@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.StateFlow
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.PumpNow
+import tk.glucodata.mod.iob.ModIobMode
 import tk.glucodata.mod.iob.ModIobNow
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
@@ -553,9 +554,10 @@ private class PumpRow(val label: String, val value: String, val unit: String = "
 
 /**
  * The pump's numbers from the kept snapshot (`pump.json`: what the status bar and the watch show) as a table: when
- * read (time and age); active insulin - the phone's computed number ([ModIobNow], what the always-on display, the
- * widget and the watch show, with the pump's last reading time once it is old), else the snapshot's by
- * [PumpBtWindow.iobShown] (older than 30 min - no number); reservoir in units (no percent over Bluetooth - window
+ * read (time and age); active insulin - "as on the pump": the phone's computed number ([ModIobNow], what the always-on
+ * display, the widget and the watch show, with the pump's last reading time once it is old), else the snapshot's by
+ * [PumpBtWindow.iobShown] (older than 30 min - no number); "by the app's insulin": always the pump's own number (the
+ * snapshot's) and under it the journal's on a row of its own "by the app" (02.12); reservoir in units (no percent over Bluetooth - window
  * decision 6), battery, basal or "delivery stopped"; a temporary basal only while it runs, the one the snapshot cannot
  * give a value for (another IDD type) - "running, type N" from the link's values.
  */
@@ -565,16 +567,27 @@ private fun PumpTable(pump: PumpNow, values: PumpBtValues, now: Long, faded: Boo
     val rows = ArrayList<PumpRow>(6)
     rows += PumpRow(stringResource(R.string.mod_pumpbt_row_read), btClock(pump.dataAtMs), note = btAge(now, pump.dataAtMs))
     val iobLabel = stringResource(R.string.mod_pumpbt_iob)
-    val computed = remember(now, pump.dataAtMs) { ModIobNow.at(now) }
-    if (computed != null) {
+    val (iobMode, computed) = remember(now, pump.dataAtMs) {
+        // read once: the mode and the number of the same moment
+        val inputs = ModIobNow.inputs
+        inputs?.mode to inputs?.let { ModIobNow.at(it, now) }
+    }
+    if (computed != null && iobMode != ModIobMode.APP) {
         rows += PumpRow(iobLabel, btUnits(computed.units), units, note = if (computed.stale) btClock(computed.lastReadAtMs) else null)
     } else {
+        // the pump's own number; "by the app's insulin" - the journal's number on a row of its own under it (02.12)
         PumpBtWindow.iobShown(pump, now)?.let { iob ->
             rows += when {
                 iob.units == null -> PumpRow(iobLabel, stringResource(R.string.mod_pumpbt_iob_old, btAge(now, iob.atMs)))
                 iob.ownAge -> PumpRow(iobLabel, btUnits(iob.units), units, note = btAge(now, iob.atMs))
                 else -> PumpRow(iobLabel, btUnits(iob.units), units)
             }
+        }
+        if (computed != null) {
+            rows += PumpRow(
+                stringResource(R.string.mod_pumpbt_iob_app), btUnits(computed.units), units,
+                note = if (computed.stale) btClock(computed.lastReadAtMs) else null,
+            )
         }
     }
     pump.reservoirUnits?.let { rows += PumpRow(stringResource(R.string.mod_pumpbt_reservoir), btUnits(it), units) }

@@ -194,6 +194,8 @@
 
     <!-- %1$s - "2 h 5 min ago": the active insulin's own time; the plate does not show it either -->
     <string name="mod_pumpbt_iob_old">older than 30 min (%1$s) — check the pump</string>
+    <!-- mode "by the app's insulin": the journal's number under the pump's own (02.12) -->
+    <string name="mod_pumpbt_iob_app">By the app</string>
     <string name="mod_pumpbt_download_key">Download key database</string>
 
     <!-- build 17, texts of build 19: another app's Bluetooth server sits in front of ours; the pump may still connect and the phone erase the pairing -->

@@ -10,6 +10,7 @@ import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import tk.glucodata.mod.iob.ModIobCheck
 import tk.glucodata.mod.iob.ModIobPumpDoses
 import tk.glucodata.mod.iob.ModIobReadings
 import tk.glucodata.mod.iob.ModIobSaved
@@ -40,8 +41,9 @@ class ModIobStoreTest {
     fun theMemoryGoesToTheFileAndBack() {
         val saved = ModIobSaved(
             readings = listOf(ModPumpReading(now - 2 * hour, 3.2), ModPumpReading(now - hour, 1.7), ModPumpReading(now, 0.0)),
-            diaMinutes = 285,
+            fittedDia = 285,
             clearedAtMs = now - 30 * hour,
+            check = ModIobCheck(300, misses = 2, matches = 0, failed = true, judgedAtMs = now - hour),
         )
         val store = ModIobStore(file())
         store.save(saved)
@@ -71,8 +73,31 @@ class ModIobStoreTest {
         file().writeText("{\"v\":1,\"readings\":[[300,1.5],[100,2.0],[0,1.0],[200,-1.0],[100,9.0]],\"dia\":600}")
         val s = ModIobStore(file()).load()
         assertEquals(listOf(ModPumpReading(100, 2.0), ModPumpReading(300, 1.5)), s.readings)
-        assertNull(s.diaMinutes)
+        assertNull(s.fittedDia)
         assertNull(s.clearedAtMs)
+        assertNull(s.check)
+    }
+
+    @Test
+    fun aFileOfBuild28HasNoSelfCheckAndABrokenSelfCheckIsNone() {
+        file().parentFile!!.mkdirs()
+        // build 28 kept the found time under "dia" and no self-check
+        file().writeText("{\"v\":1,\"readings\":[[100,2.0]],\"dia\":300}")
+        val old = ModIobStore(file()).load()
+        assertEquals(300, old.fittedDia)
+        assertNull(old.check)
+        // a time off the 15-minute grid, a broken or negative self-check: none, the readings stay
+        file().writeText("{\"v\":1,\"readings\":[[100,2.0]],\"dia\":290,\"check\":[290,1,0,false]}")
+        val offGrid = ModIobStore(file()).load()
+        assertNull(offGrid.fittedDia)
+        assertNull(offGrid.check)
+        assertEquals(listOf(ModPumpReading(100, 2.0)), offGrid.readings)
+        file().writeText("{\"v\":1,\"readings\":[[100,2.0]],\"check\":[300,\"x\"]}")
+        assertNull(ModIobStore(file()).load().check)
+        file().writeText("{\"v\":1,\"readings\":[[100,2.0]],\"check\":[300,-1,0,true]}")
+        assertNull(ModIobStore(file()).load().check)
+        file().writeText("{\"v\":1,\"readings\":[[100,2.0]],\"check\":[300,0,4,true]}")
+        assertEquals(ModIobCheck(300, 0, 4, true), ModIobStore(file()).load().check)
     }
 
     // ---------------------------------------------------------------- the kept readings
