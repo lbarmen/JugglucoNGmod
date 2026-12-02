@@ -138,6 +138,8 @@ internal object RealStarterSteps : StarterSteps {
             )
         ) {
             PumpBtSource.init(app)
+            // the phone's own active insulin: shown at once after a process start, before the pump's next reading
+            tk.glucodata.mod.iob.ModIob.start(app)
         }
     }
 

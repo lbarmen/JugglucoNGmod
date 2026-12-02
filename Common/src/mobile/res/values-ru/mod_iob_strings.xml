@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JugglucoNGmod, active insulin computed by the phone: Russian strings of its row in the pump window. -->
+<resources>
+    <string name="mod_iob_mode">Активный инсулин</string>
+    <string name="mod_iob_mode_pump">Как на помпе</string>
+    <string name="mod_iob_mode_app">По инсулину из приложения</string>
+    <string name="mod_iob_dia">время активного инсулина %1$s (по числам помпы)</string>
+    <string name="mod_iob_dia_unknown">время активного инсулина определяется по числам помпы</string>
+    <string name="mod_iob_mode_pump_hint">Число помпы, а между чтениями — по кривой помпы.</string>
+    <string name="mod_iob_mode_app_hint">Расчёт журнала по типу инсулина, выбранному выше.</string>
+    <string name="mod_iob_hint">Уколы ручкой из журнала добавляются в обоих случаях. Без связи с помпой: до 30 мин — просто число, до 5 ч — со временем последнего чтения, дальше не показывается.</string>
+</resources>

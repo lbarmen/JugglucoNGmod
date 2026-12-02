@@ -53,7 +53,7 @@ class ModAodBlockTest {
         ModPumpIobLine.text(units, at, reading + ageMs, moscow, "HH:mm", locale, label)
 
     @Test
-    fun thePumpsActiveInsulinZeroOneDecimalAndTheReadingTimeOnceOlderThanTenMinutes() {
+    fun theActiveInsulinZeroOneDecimalAndTheReadingTimeOnceOlderThanThirtyMinutes() {
         assertEquals("АИ 0", iob(0f, 60_000L))
         assertEquals("АИ 0", iob(0.04f, 60_000L))
         assertEquals("АИ 0,1", iob(0.06f, 60_000L))
@@ -64,21 +64,22 @@ class ModAodBlockTest {
         assertEquals("АИ 1,1", iob(1.05f, 60_000L))
         assertEquals("АИ 0,1", iob(0.05f, 60_000L))
         assertEquals("АИ 12,5", iob(12.5f, 60_000L))
-        // exactly ten minutes is still new; a time ahead of the clock is new
+        // exactly thirty minutes is still new; a time ahead of the clock is new
         assertEquals("АИ 2,4", iob(2.4f, 10 * 60_000L))
+        assertEquals("АИ 2,4", iob(2.4f, 30 * 60_000L))
         assertEquals("АИ 2,4", iob(2.4f, -60_000L))
         assertEquals("АИ 2,4", iob(2.4f, -5 * 60_000L))
-        assertEquals("АИ 2,4 (16:40)", iob(2.4f, 10 * 60_000L + 1L))
-        assertEquals("АИ 2,4 (16:40)", iob(2.4f, 30 * 60_000L))
+        assertEquals("АИ 2,4 (16:40)", iob(2.4f, 30 * 60_000L + 1L))
+        assertEquals("АИ 2,4 (16:40)", iob(2.4f, 5 * 60 * 60_000L))
         assertEquals(
             "IOB 2.4 (4:40 PM)",
-            ModPumpIobLine.text(2.4f, reading, reading + 20 * 60_000L, moscow, "h:mm a", Locale.US, "IOB"),
+            ModPumpIobLine.text(2.4f, reading, reading + 40 * 60_000L, moscow, "h:mm a", Locale.US, "IOB"),
         )
     }
 
     @Test
-    fun noActiveInsulinPastTheSlotsThirtyMinutesOrWithoutANumber() {
-        assertNull(iob(2.4f, 30 * 60_000L + 1L))
+    fun noActiveInsulinPastFiveHoursAfterThePumpsReadingOrWithoutANumber() {
+        assertNull(iob(2.4f, 5 * 60 * 60_000L + 1L))
         assertNull(iob(null, 60_000L))
         assertNull(iob(2.4f, 60_000L, at = null))
         assertNull(iob(2.4f, 60_000L, at = 0L))

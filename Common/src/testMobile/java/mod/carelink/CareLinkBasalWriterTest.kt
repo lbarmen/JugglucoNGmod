@@ -25,6 +25,8 @@ import tk.glucodata.mod.carelink.CareLinkIob
 import tk.glucodata.mod.carelink.CareLinkSettings
 import tk.glucodata.mod.carelink.PumpNow
 import tk.glucodata.mod.carelink.TempBasal
+import tk.glucodata.mod.iob.ModIob
+import tk.glucodata.mod.iob.ModIobNow
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -48,12 +50,14 @@ class CareLinkBasalWriterTest {
     @Before
     fun setUp() {
         CareLinkJournalTestEnv.setUp { now }
+        ModIob.resetForTest()
         ApiIobSnapshot.clear()
     }
 
     @After
     fun tearDown() {
         CareLinkJournalTestEnv.tearDown()
+        ModIob.resetForTest()
         ApiIobSnapshot.clear()
     }
 
@@ -299,7 +303,10 @@ class CareLinkBasalWriterTest {
         CareLinkIob.publish(PumpNow(now - 2 * min, iobUnits = 2.5, iobAtMs = now - 3 * min))
         val s = ApiIobSnapshot.fresh(now)!!
         assertEquals(2.5f, s.iobUnits, 1e-6f)
-        assertEquals(now - 3 * min, s.timestampMillis)
+        // since 02.12 the phone computes the number itself (ModIob): the snapshot has the time of the computation,
+        // the pump's own time is the reading's
+        assertEquals(now, s.timestampMillis)
+        assertEquals(now - 3 * min, ModIobNow.inputs!!.anchor!!.atMs)
         assertTrue("their own eIOB stays", s.eiobUnits.isNaN())
         assertTrue("their own COB stays", s.cobGrams.isNaN())
     }
@@ -308,8 +315,10 @@ class CareLinkBasalWriterTest {
     fun activeInsulinFromTheFutureIsDroppedNearFutureStampedNow() {
         CareLinkIob.publish(PumpNow(now, iobUnits = 1.0, iobAtMs = now + 10 * min))
         assertNull(ApiIobSnapshot.fresh(now))
+        assertNull(ModIobNow.inputs)
         CareLinkIob.publish(PumpNow(now, iobUnits = 1.0, iobAtMs = now + 2 * min))
         assertEquals(now, ApiIobSnapshot.fresh(now)!!.timestampMillis)
+        assertEquals(now, ModIobNow.inputs!!.anchor!!.atMs)
         CareLinkIob.publish(null)
         assertEquals(1.0f, ApiIobSnapshot.fresh(now)!!.iobUnits, 1e-6f)
     }

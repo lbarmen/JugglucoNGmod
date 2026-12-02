@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JugglucoNGmod, active insulin computed by the phone: strings of its row in the pump window
+     (English; Russian in values-ru). Not an overlay of upstream's strings: every name starts with mod_iob_. -->
+<resources>
+    <string name="mod_iob_mode">Active insulin</string>
+    <string name="mod_iob_mode_pump">As on the pump</string>
+    <string name="mod_iob_mode_app">By the app\'s insulin</string>
+    <string name="mod_iob_dia">active insulin time %1$s (from the pump\'s numbers)</string>
+    <string name="mod_iob_dia_unknown">active insulin time: being found from the pump\'s numbers</string>
+    <string name="mod_iob_mode_pump_hint">The pump\'s number, between readings - by the pump\'s own curve.</string>
+    <string name="mod_iob_mode_app_hint">The journal\'s computation with the insulin type chosen above.</string>
+    <string name="mod_iob_hint">Pen doses from the journal are added in both. Without the pump: up to 30 min - the number alone, up to 5 h - with the time of the last reading, then nothing.</string>
+</resources>

@@ -41,6 +41,7 @@ import tk.glucodata.mod.carelink.PumpNow
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.IntakeSource
 import tk.glucodata.mod.carelink.PumpSourceSwitch
+import tk.glucodata.mod.iob.ModIob
 import tk.glucodata.mod.pumpbt.ble.PumpBtAdapterName
 import tk.glucodata.mod.pumpbt.ble.PumpLink
 import tk.glucodata.mod.pumpbt.ble.PumpLinkHealth
@@ -505,6 +506,8 @@ internal object PumpBtSource {
         if (!saveLocked(c, applied.memory)) return
 
         val events = PumpEvents.build(applied.memory.records, applied.memory.reference, applied.memory.contiguousTo)
+        // the phone's own active insulin counts the pump's boluses before this cycle's number reaches it (02.12)
+        ModIob.onPumpEvents(c, events.events, zone)
         logRecords(events, taken)
         val rows = try {
             PumpBtBridge.journalRows(c, applied.memory, events, zone)
@@ -1141,6 +1144,7 @@ internal object PumpBtSource {
 
     /** Back to the start (tests): the memory is read from its file again, as after the death of the process. */
     internal fun resetForTest() {
+        ModIob.resetForTest()
         val l = link
         main.post { l?.stop() }
         link = null

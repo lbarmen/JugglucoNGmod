@@ -94,6 +94,8 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             position = CardPosition.BOTTOM,
         )
     }
+    Spacer(Modifier.padding(top = 8.dp))
+    tk.glucodata.mod.iob.ModIobModeRow()
     SectionLabel(stringResource(R.string.mod_carelink_section_phone))
     PhoneRows(state, actions)
     BtHint(stringResource(R.string.mod_pumpbt_no_pump_alerts), Modifier.padding(top = 8.dp))
