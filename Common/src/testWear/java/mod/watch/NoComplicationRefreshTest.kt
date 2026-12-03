@@ -86,9 +86,15 @@ class NoComplicationRefreshTest {
         GlucoseValueRefreshAccess.get()!!.updateAll()
         GlucoseValueRefreshAccess.get()!!.updateAll()
         assertEquals(2, tiles)
-        now += 30_000L
+        // build 32 (critic of build 31, item 3): a reading well early (45 s) still asks it once
+        now += 45_000L
         GlucoseValueRefreshAccess.get()!!.updateAll()
-        assertEquals(2, tiles)
+        now += 800L
+        GlucoseValueRefreshAccess.get()!!.updateAll()
+        assertEquals(3, tiles)
+        now += 20_000L
+        GlucoseValueRefreshAccess.get()!!.updateAll()
+        assertEquals(3, tiles)
         assertEquals(0, theirs)
     }
 

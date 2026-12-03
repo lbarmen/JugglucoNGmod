@@ -45,4 +45,12 @@ object HealthConfig {
 
     /** One hand-over sends files for at most this long; the rest goes next time (a long-away phone, many files). */
     const val SEND_BUDGET_MS = 20_000L
+
+    /**
+     * The freeze's one last send ([HealthCollect.freeze], build 32 - critic of build 31, item 2): files are started for
+     * this long, so the whole queue goes, not the first 20 seconds of it - after the freeze nothing goes until
+     * collection is on again. Inside the 90 s the tick's task waits for it (`HealthHandOverWorker.WAIT_MS`); a file
+     * started late still finishes, one that is left goes the day collection is on again.
+     */
+    const val FREEZE_SEND_BUDGET_MS = 60_000L
 }

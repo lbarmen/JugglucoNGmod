@@ -106,7 +106,8 @@ object HealthCollect {
             val core = coreGiven ?: HealthCore.get(app)
             val now = core.clock()
             core.closeHeartRate(now, HealthConfig.HR_GRACE_REFRESH_MS)
-            val sent = HealthSender.send(core, source, sink ?: testSink ?: HealthSender.dataClient(core.context), now)
+            val sent = HealthSender.send(core, source, sink ?: testSink ?: HealthSender.dataClient(core.context), now,
+                budgetMs = HealthConfig.FREEZE_SEND_BUDGET_MS)
             // a failed send leaves its files for the day collection is on again (never lost); the freeze holds
             prefs(app).edit().putBoolean(KEY_FROZEN, true).commit()
             ModWatchLog.i("health frozen reason=$reason rows=${sent.samples} failed=${sent.failed}")

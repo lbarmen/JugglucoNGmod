@@ -14,18 +14,28 @@ object HealthTick {
     /** Ticks closer than this to the last one that went through are dropped (Glucove's watch rule). */
     const val MIN_GAP_MS = 60_000L
 
-    private const val KEY_LAST = "health_tick_at"
+    /**
+     * The time the last tick went through, in memory (build 32, critic of build 31, item 4: it was a second write of our
+     * preferences file on every tick with collection on); `null` - none in this process. After a restart the first
+     * tick goes through - the filter is only against ticks a moment apart.
+     */
+    @Volatile private var lastMs: Long? = null
 
     /** A tick received at [nowMs]: calls [onTickForHealth] unless one went through within [MIN_GAP_MS]. */
     fun onTick(context: Context, nowMs: Long): Boolean {
         // build 31: collection off and frozen - nothing at all for health (no write, no task, no send)
         if (try { tk.glucodata.mod.health.HealthCollect.idle(context) } catch (_: Throwable) { false }) return false
-        val prefs = PhoneBatteryStore.prefs(context)
-        val last = if (prefs.contains(KEY_LAST)) prefs.getLong(KEY_LAST, 0L) else null
-        if (!shouldRun(nowMs, last)) return false
-        prefs.edit().putLong(KEY_LAST, nowMs).apply()
+        synchronized(this) {
+            if (!shouldRun(nowMs, lastMs)) return false
+            lastMs = nowMs
+        }
         onTickForHealth(context)
         return true
+    }
+
+    /** Tests only: no tick went through yet. */
+    internal fun resetForTests() {
+        lastMs = null
     }
 
     /** No tick went through yet, or the last one ([lastMs]) is [MIN_GAP_MS] or more ago (a clock set back too). */

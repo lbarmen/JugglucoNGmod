@@ -80,6 +80,7 @@ class HealthCollectTest {
         PhoneBatteryStore.prefs(context).edit().clear().commit()
         dir = tmp.newFolder("q")
         HealthSources.current = null
+        HealthTick.resetForTests()
     }
 
     @After
@@ -115,6 +116,22 @@ class HealthCollectTest {
         // once only
         assertFalse(freezeWith(core, source, sink))
         assertEquals(1, source.unsubscribes)
+    }
+
+    @Test
+    fun theFreezeSendsTheWholeQueueNotTheFirst20Seconds() {
+        // build 32 (critic of build 31, item 2): a slow phone link - every file takes 10 s; a hand-over's 20 s would
+        // leave files behind until collection is on again
+        var clock = t0
+        val core = HealthCore(context, dir) { clock.also { clock += 10_000L } }
+        for (i in 0 until 4) {
+            core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0 - (10 - i) * minute, 60f + i, "n=1;min=60;max=70")))
+            core.buffer.takeOutbox(t0 + i)
+        }
+        val sink = FakeSink()
+        assertTrue(freezeWith(core, FakeSource(), sink))
+        assertEquals(4, sink.batches.flatMap { it.samples }.count { it.kind == ModHealthBatch.KIND_HR1 })
+        assertEquals(0, core.buffer.count())
     }
 
     @Test

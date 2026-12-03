@@ -29,8 +29,12 @@ import tk.glucodata.GlucoseValueRefreshAccess
  */
 object NoComplicationRefresh : GlucoseValueRefresh {
 
-    /** Their tile is asked at most this often while our face is on (a reading a minute; 5 s for its jitter). */
-    const val TILE_MIN_GAP_MS = 55_000L
+    /**
+     * Their tile is asked at most this often while our face is on: once a reading (upstream's two calls of a reading
+     * come within a second). Build 32 (critic of build 31, item 3): 30 s, not 55 - a reading that came a little early
+     * was skipped and the tile lagged up to two minutes.
+     */
+    const val TILE_MIN_GAP_MS = 30_000L
 
     /** Upstream's, as it was in the slot when ours took it. */
     @Volatile
