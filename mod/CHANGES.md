@@ -10,9 +10,26 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-27 (in `main`, no tag yet)
 For the user:
-- nothing yet.
+- 2026-12-02 — active insulin is computed by the phone itself, chosen by the "Active insulin" row of the "Pump"
+  window: "As on the pump" (by default) - the pump's last number carried on between its readings by the pump's own
+  curve, with the active insulin time set as on the pump (2:00–8:00 by 15 min, 5:00 by default; the setting says
+  where it is on the pump) - or "By the app's insulin" - the author's computation from the app's journal (the row
+  says when the journal is off: no number then). Pen doses from the journal are added on top; a journal dose that
+  repeats a pump bolus (the same dose within 2 min of its delivery) is not counted twice. Without the pump link the
+  number no longer freezes: it goes on for up to 5 h (after 30 min marked as old), then disappears - on the
+  always-on display, the widget and the watch face; the home screen and the notification get it through the
+  author's remote snapshot. Self-check: when the carried-on number misses the pump's by more than 0.2 U three times
+  in a row, the pump's own number is shown as is with a hint to check the time; the time found from the pump's
+  numbers is only a hint ("looks like X - check it on the pump").
+- 2026-12-02 — the "Pump" window in the author's style: the setup screen "Setting up the pump" like the author's
+  sensor wizards; "Permanent operation" as the author's master switch; the pump card like the author's sensor card
+  (model and firmware as read, link state in colour, the numbers as a table, "Read" and "Pair again"; with "By the
+  app's insulin" the pump's own active insulin with the app's number under it); the groups "Pump data" and
+  "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-02 — unit tests for the active insulin (the pump's curve, the set time, the self-check, the memory file,
+  the journal copies) and for the new "Pump" window.
 - 2026-12-01 — the front page for the release mod-1.3.3-27: the download buttons and the version line point to it;
   in the table the pump and the phone's always-on display are "since 1.3.3-27" (the first release with them).
 
