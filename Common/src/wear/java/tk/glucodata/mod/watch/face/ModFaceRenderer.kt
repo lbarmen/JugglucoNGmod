@@ -28,6 +28,7 @@ import tk.glucodata.UiRefreshBus
 import tk.glucodata.glucosecomplication.ComplicationRenderer
 import tk.glucodata.mod.watch.ModWatchLog
 import tk.glucodata.mod.watch.NoComplicationRefresh
+import tk.glucodata.mod.watch.PhoneForecastStore
 import tk.glucodata.mod.watch.PumpIobStore
 import tk.glucodata.mod.watch.SignalBudget
 
@@ -146,6 +147,10 @@ internal class ModFaceRenderer(
             scope.launch { UiRefreshBus.revision.drop(1).collect { request() } }
             // 20.11: the pump's active insulin came or changed - as a new reading
             scope.launch { PumpIobStore.revision.drop(1).collect { request() } }
+            // build 32: the phone's forecast came - as a new reading (the lit face draws it about a second after the
+            // reading; the dim one takes it in its minute frame)
+            scope.launch { PhoneForecastStore.revision.drop(1).collect { request() } }
+            guarded { PhoneForecastStore.announce(context) }
             guarded { FaceSettings.prefs(context).registerOnSharedPreferenceChangeListener(settingsListener) }
             refresh()
         }
@@ -212,7 +217,10 @@ internal class ModFaceRenderer(
         val next = try {
             val hours = FaceSettings.hours(context)
             graphHours = hours
-            val snapshot = FaceSources.get().snapshot(context, now, hours)
+            // build 32 (critic 32, M1): the dim frame's read does not wait for the phone's forecast line
+            val source = FaceSources.get()
+            val snapshot = if (source === ModFaceSource) ModFaceSource.snapshot(context, now, hours, mayWait = !inFrame)
+            else source.snapshot(context, now, hours)
             // build 31: the limits the snapshot was read with (one set of native calls a read), else read here
             val limits = snapshot.limits ?: guarded { ModFaceSource.limits(snapshot.isMmol) }
             Kept(snapshot, labels(), now, limits, signal, order)
@@ -229,7 +237,8 @@ internal class ModFaceRenderer(
         }
         val changed = old == null || old.labels != next.labels || shown(old.snapshot) != shown(next.snapshot)
         ModWatchLog.i("face read age=${ageText(next.snapshot.current, now)} took=${SystemClock.elapsedRealtime() - begin}" +
-            " ms changed=$changed amb=${watchState.isAmbient.value == true}" + if (inFrame) " in-frame" else "")
+            " ms changed=$changed amb=${watchState.isAmbient.value == true} fc=${next.snapshot.forecastFrom}" +
+            if (inFrame) " in-frame" else "")
         if (changed && !inFrame) guarded { postInvalidate() }
     }
 

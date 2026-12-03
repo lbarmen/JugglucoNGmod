@@ -16,6 +16,9 @@ import com.google.android.gms.wearable.WearableListenerService
  * ([HistoryGapFill]); with heart rate and steps collection off (build 31, [tk.glucodata.mod.health.HealthCollect]) the
  * hand-over does nothing. Each tick claims upstream's two slots again ([NoOngoingActivity], [NoComplicationRefresh]).
  *
+ * `/mod/forecast` (build 32): the phone's forecast line and active insulin with every reading, kept in memory
+ * ([PhoneForecastStore], [PumpIobStore.putFromForecast]) - no write of the file, no hand-over, no hole check, no claims.
+ *
  * `/mod/alerts` (parts 7b, 7d): the phone's alert settings, written into upstream's alert preferences and native
  * thresholds of the watch unless overtaken ([WatchAlertStore]) - their Notify and AlertRepository read them at the
  * next alarm.
@@ -23,6 +26,8 @@ import com.google.android.gms.wearable.WearableListenerService
 class ModWearListener : WearableListenerService() {
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        // build 32: this watch app takes the phone's forecast (once a process; the face declares it as well)
+        PhoneForecastStore.announce(applicationContext)
         try {
             handle(applicationContext, messageEvent.path, messageEvent.data)
         } catch (t: Throwable) {
@@ -42,26 +47,32 @@ class ModWearListener : WearableListenerService() {
                     }
                     // critic 9, L3: a tick older than one already taken (two sending threads on the phone) leaves
                     // the battery and the active insulin as they are. Build 31: the order, the battery and the active
-                    // insulin go into our preferences file as one write.
-                    val edit = PhoneBatteryStore.prefs(context).edit()
-                    val inOrder = try {
-                        TickOrder.accept(context, tick.sentAtMs, edit)
-                    } catch (_: Throwable) {
-                        true
-                    }
+                    // insulin go into our preferences file as one write. Build 32 (critic 31, item 5): the whole
+                    // write is guarded - a failure there no longer skips the hand-over, the hole check and the claims
                     var iobChange: PumpIobStore.Change? = null
-                    if (inOrder) {
-                        PhoneBatteryStore.put(edit, tick, nowMs)
-                        // the pump's active insulin for the face; a tick without it removes the kept one
-                        try {
-                            iobChange = PumpIobStore.put(context, edit, tick, nowMs)
-                        } catch (t: Throwable) {
-                            ModWatchLog.w("pump iob not kept: ${t.javaClass.simpleName}")
+                    try {
+                        val edit = PhoneBatteryStore.prefs(context).edit()
+                        val inOrder = try {
+                            TickOrder.accept(context, tick.sentAtMs, edit)
+                        } catch (_: Throwable) {
+                            true
                         }
-                    } else {
-                        ModWatchLog.i("watch listener: tick out of order")
+                        if (inOrder) {
+                            PhoneBatteryStore.put(edit, tick, nowMs)
+                            // the pump's active insulin for the face; a tick without it removes the kept one
+                            try {
+                                iobChange = PumpIobStore.put(context, edit, tick, nowMs)
+                            } catch (t: Throwable) {
+                                ModWatchLog.w("pump iob not kept: ${t.javaClass.simpleName}")
+                            }
+                        } else {
+                            ModWatchLog.i("watch listener: tick out of order")
+                        }
+                        edit.apply()
+                    } catch (t: Throwable) {
+                        iobChange = null
+                        ModWatchLog.w("tick not kept: ${t.javaClass.simpleName}")
                     }
-                    edit.apply()
                     // after the write: the face reads the new number at once
                     PumpIobStore.announce(iobChange)
                     // critic 9, M1: the active insulin's own tick does not start the hand-over and the hole check
@@ -70,6 +81,32 @@ class ModWearListener : WearableListenerService() {
                     if (cycle) HistoryGapFill.onTick(context, nowMs)
                     NoOngoingActivity.claim()
                     NoComplicationRefresh.claim()
+                    return true
+                }
+                ModWatchMessages.PATH_FORECAST -> {
+                    val forecast = ModWatchMessages.decodeForecast(data)
+                    if (forecast == null) {
+                        ModWatchLog.w("watch listener: bad $path message")
+                        return false
+                    }
+                    // build 32: in memory only - no file write, no hand-over, no hole check, no claims (the 5-minute
+                    // tick does those); the active insulin rides along, the face is woken once by the forecast
+                    // (the listener's one thread: the order checked, the active insulin kept, then the forecast
+                    // kept - which wakes the face with both in place)
+                    if (!PhoneForecastStore.inOrder(forecast)) {
+                        ModWatchLog.i("watch listener: forecast out of order")
+                        return true
+                    }
+                    var iobChange: PumpIobStore.Change? = null
+                    try {
+                        iobChange = PumpIobStore.putFromForecast(context, forecast.iob, nowMs)
+                    } catch (t: Throwable) {
+                        ModWatchLog.w("pump iob not kept: ${t.javaClass.simpleName}")
+                    }
+                    PhoneForecastStore.put(forecast, nowMs)
+                    PumpIobStore.log(iobChange)
+                    ModWatchLog.i("forecast ${forecast.state}: received n=${forecast.points.size} lane=${forecast.lane}" +
+                        " iob=${if (forecast.iob != null) 1 else 0}")
                     return true
                 }
                 ModWatchMessages.PATH_ALERTS -> return WatchAlertStore.onMessage(context, data)

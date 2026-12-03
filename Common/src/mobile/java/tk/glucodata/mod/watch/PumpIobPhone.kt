@@ -85,6 +85,23 @@ object PumpIobPhone {
         null
     }
 
+    /**
+     * What a forecast message at [nowMs] carries (build 32, [PhoneForecast]: the active insulin with every reading);
+     * `null` - none. Not noted as sent until the message reached a watch ([forecastDelivered]). Never throws.
+     */
+    fun forForecast(nowMs: Long): Reading? = current(nowMs)
+
+    /**
+     * A forecast message carrying [reading] reached a watch: noted as sent like a tick's, so a change it already carried
+     * sends no extra tick (critic 32: not before - a failed send must leave the extra tick due).
+     */
+    fun forecastDelivered(reading: Reading?) {
+        try {
+            synchronized(lock) { ticks.sent(reading) }
+        } catch (_: Throwable) {
+        }
+    }
+
     /** Starts the checks for the life of the process (from [ModWatchStarter]); a second call does nothing. */
     fun start(context: Context) {
         if (started) return

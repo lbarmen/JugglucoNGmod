@@ -72,6 +72,8 @@ data class FaceSnapshot(
     val pumpIob: FacePumpIob? = null,
     /** The traffic light's limits this snapshot was read with (build 31: read once a read); `null` - not given. */
     val limits: FaceLimits? = null,
+    /** Build 32, for the journal: where [forecast] came from - `phone`, `own`, `wait`, `off`; empty - not given. */
+    val forecastFrom: String = "",
 )
 
 /** The four limits of upstream's traffic light in display units ([ModFaceSource.limits]). */

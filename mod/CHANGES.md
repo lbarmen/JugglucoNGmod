@@ -10,6 +10,15 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-27 (in `main`, no tag yet)
 For the user:
+- 2026-12-03 — the watch face draws the phone's forecast line: the phone sends it with every new reading, the same
+  line as on the phone's always-on display (meals, insulin, activity, the time-of-day profile and the adaptive
+  forecast included), the whole horizon. The watch no longer computes its own line while these messages come; it
+  does so again, as before, when the phone is silent for a while, has the notification chart's forecast off or is
+  an older build. A line is drawn only when it starts from the reading the watch shows (the same time and value),
+  never one of an older reading or another lane. The phone's active insulin comes with every reading too, so the
+  face updates it each minute. The author's chart screen in the watch app keeps its own forecast.
+  On the watch: when heart rate and steps collection is switched off, the whole queue goes to the phone, not only
+  what fits in 20 s; the author's tile, if added, follows every reading again.
 - 2026-12-03 — the watch uses less battery. While our watch face is on, the author's complications and tile are not
   asked to update on every reading (24 requests to the system a minute before; the tile, if added, at most once a
   minute; on another face the author's complications work as before). Heart rate and steps collection on the watch

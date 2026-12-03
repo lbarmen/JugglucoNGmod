@@ -251,7 +251,8 @@ class FreshReadingAlertsTest {
         )
         val allowed = Regex(
             """ageText\([^()]*\)|SystemClock\.elapsedRealtime\(\) - begin|watchState\.isAmbient\.value == true|""" +
-                """t\.javaClass\.simpleName|changed|ambient""",
+                // build 32: where the forecast came from - a code (phone, own, wait, off), no value
+                """t\.javaClass\.simpleName|changed|ambient|next\.snapshot\.forecastFrom""",
         )
         val interpolation = Regex("""\$\{([^}]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)""")
         val forbidden = listOf("value", "glucose", "sugar", "mmol", "mg/dl", "mgdl", "time=", "timems", "reading=")

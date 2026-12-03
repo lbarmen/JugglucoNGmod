@@ -219,8 +219,11 @@ object ModAodBlock {
 
     internal data class Range(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
 
-    /** The user's limits as their chart reads them (display units), their defaults where unset (as our widget). */
-    private fun range(isMmol: Boolean): Range {
+    /**
+     * The user's limits as their chart reads them (display units), their defaults where unset (as our widget). Also
+     * the limits of the forecast the phone sends the watch (build 32, `PhoneForecast`): the same line as here.
+     */
+    internal fun range(isMmol: Boolean): Range {
         val d = Range(
             GlucoseRangeColors.defaultLow(isMmol), GlucoseRangeColors.defaultHigh(isMmol),
             GlucoseRangeColors.defaultVeryLow(isMmol), GlucoseRangeColors.defaultVeryHigh(isMmol),

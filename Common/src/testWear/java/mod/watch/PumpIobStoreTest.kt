@@ -37,6 +37,7 @@ class PumpIobStoreTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences(PhoneBatteryStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        PumpIobStore.clearLiveForTests()
     }
 
     private fun tick(iob: PumpIob?) =
