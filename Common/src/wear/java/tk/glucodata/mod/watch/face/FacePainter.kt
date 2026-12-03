@@ -79,7 +79,7 @@ internal class FacePainter {
                 drawValueRow(canvas, layout, model, style)
                 drawGraph(canvas, layout, d, model, isMmol, style, traceColor)
             }
-            if (trial) drawCentred(canvas, TRIAL_MARK, layout.mark, layout.mark.textSize, style.mark, bold = true)
+            drawWeekday(canvas, layout, model.weekdayText, style, trial, d)
         } finally {
             canvas.restore()
         }
@@ -188,6 +188,38 @@ internal class FacePainter {
         }
         group(FaceIcons.Kind.PHONE, model.phoneBattery, phoneWidth, place.phoneX)
         group(FaceIcons.Kind.WATCH, model.watchBattery, watchWidth, place.watchX)
+    }
+
+    /**
+     * The weekday under the date (the owner's word 03.12): centred, grey as the date, smaller; drawn with the date, so
+     * in the dim mode and before the first snapshot too. [trial] adds the "TEST" mark right of it (a local trial build,
+     * emulator only); without a weekday the mark is centred, as before.
+     */
+    private fun drawWeekday(
+        canvas: Canvas,
+        layout: FaceLayout.Layout,
+        weekday: String,
+        style: FaceStyle,
+        trial: Boolean,
+        diameter: Float,
+    ) {
+        val row = layout.weekday
+        if (row.width <= 0f || row.height <= 0f) return
+        if (weekday.isEmpty()) {
+            if (trial) drawCentred(canvas, TRIAL_MARK, row, layout.markSize, style.mark, bold = true)
+            return
+        }
+        drawCentred(canvas, weekday, row, row.textSize, style.secondary, bold = false)
+        if (!trial) return
+        // drawCentred left the paint at the weekday's size
+        val left = row.centerX + text.measureText(weekday) / 2f + diameter * FaceLayout.DATE_GAP
+        val room = row.right - left
+        if (room <= 0f) return
+        setText(layout.markSize, style.mark, bold = true)
+        val width = text.measureText(TRIAL_MARK)
+        if (width > room && width > 0f) text.textSize = layout.markSize * room / width
+        text.getTextBounds(TRIAL_MARK, 0, TRIAL_MARK.length, bounds)
+        canvas.drawText(TRIAL_MARK, left, row.centerY - bounds.exactCenterY(), text)
     }
 
     // ------------------------------------------------------------------ value row

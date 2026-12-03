@@ -298,6 +298,8 @@ internal class PumpLink(
     private class CycleData {
         var therapyState: Int? = null
         var reservoirUnits: Double? = null
+        /** IDD Status "reservoir attached"; null - no status in this cycle. */
+        var reservoirAttached: Boolean? = null
         var iobUnits: Double? = null
         var basalRate: Double? = null
         var basalRead = false
@@ -2265,6 +2267,7 @@ internal class PumpLink(
             serialHash = linkSerialHash,
             therapyState = c.therapyState,
             reservoirUnits = c.reservoirUnits,
+            reservoirAttached = c.reservoirAttached,
             iobUnits = c.iobUnits,
             basalRate = c.basalRate,
             basalRead = c.basalRead,
@@ -2424,6 +2427,7 @@ internal class PumpLink(
                     cycle?.let {
                         it.therapyState = s.therapyControlState
                         it.reservoirUnits = s.reservoirUnits
+                        it.reservoirAttached = s.reservoirAttached
                         it.gotData = true
                     }
                     updateValues { it.copy(reservoirUnits = s.reservoirUnits) }

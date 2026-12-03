@@ -10,6 +10,10 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-27 (in `main`, no tag yet)
 For the user:
+- 2026-12-03 — the insulin left in the pump's reservoir on the phone's always-on display and the widget, on the
+  active insulin line: "IOB 2.4 · Res 85" (whole units, rounded down); as fresh as the active insulin: up to 30 min
+  after the pump's reading the number alone, up to 5 h with the reading's time, then nothing; no reservoir in the
+  pump - no number. The watch face shows the short weekday ("Wed") under the date, smaller, in the dim mode too.
 - 2026-12-02 — active insulin is computed by the phone itself, chosen by the "Active insulin" row of the "Pump"
   window: "As on the pump" (by default) - the pump's last number carried on between its readings by the pump's own
   curve, with the active insulin time set as on the pump (2:00–8:00 by 15 min, 5:00 by default; the setting says
@@ -28,6 +32,7 @@ For the user:
   "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-03 — unit tests for the reservoir on the active insulin line and the weekday on the watch face.
 - 2026-12-02 — unit tests for the active insulin (the pump's curve, the set time, the self-check, the memory file,
   the journal copies) and for the new "Pump" window.
 - 2026-12-01 — the front page for the release mod-1.3.3-27: the download buttons and the version line point to it;

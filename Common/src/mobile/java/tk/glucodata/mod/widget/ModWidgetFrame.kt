@@ -49,10 +49,15 @@ data class ModWidgetInput(
      */
     val deltaPoints: List<ModWidgetPoint> = points,
     /**
-     * The pump's active insulin as the always-on display writes it ("IOB 2,4", "IOB 0", "IOB 2,4 (16:40)";
-     * `mod/iob/ModPumpIobLine`); null - none (no pump, past its 30 minutes, upstream's API follower on).
+     * The pump's line as the always-on display writes it ("IOB 2,4", "IOB 0", "IOB 2,4 (16:40)", with the reservoir
+     * "IOB 2,4 · Res 85"; `mod/iob/ModPumpIobLine`); null - none (no pump, past its 5 hours).
      */
     val iobText: String? = null,
+    /**
+     * The same line without the reservoir ("IOB 2,4"), drawn when [iobText] is too wide for the widget (a critic of
+     * 03.12: the reservoir must not push the active insulin out of a narrow widget); null - none or the same.
+     */
+    val iobShortText: String? = null,
 ) {
     val isMmol: Boolean get() = range.isMmol
 
@@ -119,6 +124,8 @@ data class ModWidgetFrame(
      * display (a stale widget is not redrawn every minute, so its pump time would freeze).
      */
     val iobText: String? = null,
+    /** [iobText] without the reservoir, for a widget too narrow for the whole line; null - none. */
+    val iobShortText: String? = null,
 ) {
     companion object {
         const val WHITE = 0xFFFFFFFF.toInt()
@@ -155,6 +162,7 @@ data class ModWidgetFrame(
                         if (input.rate.isFinite()) input.rate else Float.NaN,
                         delta, if (settings.showAge) ageText else null, null,
                         chart, now, input.range, settings, description, example, iob,
+                        input.iobShortText?.takeIf { iob != null && it.isNotBlank() && it != iob },
                     )
                 }
                 ModWidgetFreshness.STALE -> {

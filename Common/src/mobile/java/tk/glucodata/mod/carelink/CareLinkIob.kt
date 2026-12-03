@@ -27,5 +27,7 @@ object CareLinkIob {
      */
     fun clear() {
         ModIob.clear()
+        // the reservoir leaves the always-on line and the widget with it (03.12)
+        ModReservoir.clear()
     }
 }

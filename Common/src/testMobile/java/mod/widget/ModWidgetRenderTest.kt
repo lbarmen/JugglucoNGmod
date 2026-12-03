@@ -154,6 +154,16 @@ class ModWidgetRenderTest {
         // the old pump number keeps its time, never cut
         val old = ModWidgetRenderer.layout(frame(withIob(inRange, "IOB 2.4 (16:40)"), ModWidgetSettings()), px(340f), px(56f), density)
         assertEquals("IOB 2.4 (16:40)", old.iobText)
+        // with the reservoir (03.12): the whole line still fits one row of 4 x 1
+        val withReservoir = ModWidgetRenderer.layout(
+            frame(withIob(inRange, "IOB 2.4 · Res 85 (16:40)"), ModWidgetSettings()), px(340f), px(56f), density)
+        assertEquals("IOB 2.4 · Res 85 (16:40)", withReservoir.iobText)
+        // too narrow for the line with the reservoir: the active insulin alone, whole (critic 03.12)
+        val narrowInput = inRange.copy(iobText = "IOB 2.4 · Res 85", iobShortText = "IOB 2.4")
+        val narrowShort = ModWidgetRenderer.layout(frame(narrowInput, ModWidgetSettings()), px(110f), px(40f), density)
+        assertEquals("IOB 2.4", narrowShort.iobText)
+        val wideShort = ModWidgetRenderer.layout(frame(narrowInput, ModWidgetSettings()), px(340f), px(56f), density)
+        assertEquals("IOB 2.4 · Res 85", wideShort.iobText)
         // too narrow for the whole line: left out, and the delta and age get the room back
         val narrowWith = ModWidgetRenderer.layout(frame(withIob(inRange, "IOB 12.5 (16:40)"), ModWidgetSettings()), px(110f), px(40f), density)
         val narrowWithout = ModWidgetRenderer.layout(frame(inRange, ModWidgetSettings()), px(110f), px(40f), density)
@@ -238,6 +248,8 @@ class ModWidgetRenderTest {
             Variant("15 4x1 transparent overlay in-range IOB", 340f, 56f, frame(withIob(inRange, "АИ 2,4"), base)),
             Variant("16 4x1 transparent overlay IOB older than 10 min", 340f, 56f, frame(withIob(inRange, "АИ 2,4 (16:40)"), base)),
             Variant("17 4x1 transparent overlay IOB 0", 340f, 56f, frame(withIob(low, "АИ 0"), base)),
+            Variant("17a 4x1 transparent overlay IOB and reservoir", 340f, 56f, frame(withIob(inRange, "АИ 2,4 · Рез 85"), base)),
+            Variant("17b 4x1 transparent overlay IOB and reservoir, old", 340f, 56f, frame(withIob(inRange, "АИ 2,4 · Рез 85 (16:40)"), base)),
             Variant("18 4x2 50pct top IOB", 340f, 130f, frame(withIob(inRange, "АИ 2,4"), base.copy(backgroundTransparency = 50, layout = ModWidgetLayout.TOP))),
             Variant("19 4x1 stale - no IOB", 340f, 56f, frame(withIob(inRange, "АИ 2,4"), base, readingTime + timeout + 60_000L)),
             Variant("20 narrowest 110x40 IOB", 110f, 40f, frame(withIob(inRange, "АИ 2,4"), base)),

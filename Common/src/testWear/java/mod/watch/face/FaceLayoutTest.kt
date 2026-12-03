@@ -31,7 +31,7 @@ class FaceLayoutTest {
     fun everyRowIsInsideTheCircleOnBothSizes() {
         for (size in sizes) {
             val layout = FaceLayout.compute(size, size)
-            val names = listOf("time", "value", "graph", "hours", "status", "mark")
+            val names = listOf("time", "value", "graph", "hours", "status", "weekday")
             layout.rows.forEachIndexed { i, row ->
                 assertTrue("${names[i]} empty on $size", row.width > 0f && row.height > 0f)
                 assertInsideCircle(layout, row, "${names[i]} on $size")
@@ -62,9 +62,10 @@ class FaceLayoutTest {
             assertTrue(l.graph.bottom <= l.hours.top && l.hours.bottom <= l.status.top)
             assertEquals(FaceLayout.STATUS_TOP * size, l.status.top, 0.01f)
             assertEquals(FaceLayout.STATUS_BOTTOM * size, l.status.bottom, 0.01f)
-            // in the lowest tenth of the circle above its edge, nothing free below it but the trial mark
+            // in the lowest tenth of the circle above its edge, below it only the weekday (03.12), smaller than the date
             assertTrue(l.status.bottom >= 0.9f * size && l.status.bottom < size - FaceLayout.MARGIN * size)
-            assertTrue(l.mark.top >= l.status.bottom)
+            assertTrue(l.weekday.top >= l.status.bottom)
+            assertTrue(l.weekday.textSize < l.status.textSize && l.markSize > 0f)
         }
     }
 

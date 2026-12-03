@@ -210,7 +210,10 @@ object ModAodBlock {
     internal fun numberText(valueText: String): String? =
         valueText.substringBefore(" · ").trim().takeIf { it.isNotEmpty() }
 
-    /** "+0,2 · 17:01 · IOB 2,4": the change, the reading's time and the pump's active insulin; any may be missing. */
+    /**
+     * "+0,2 · 17:01 · IOB 2,4 · Res 85": the change, the reading's time and the pump's line (active insulin and
+     * reservoir, `ModPumpIobLine`); any may be missing.
+     */
     internal fun subLine(delta: String, time: String, iob: String? = null): String? =
         listOf(delta, time, iob.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotEmpty() }
 

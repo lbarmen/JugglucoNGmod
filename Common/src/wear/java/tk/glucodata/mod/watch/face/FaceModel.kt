@@ -40,6 +40,8 @@ data class FaceModel(
     val iobText: String? = null,
     /** How [iobText] is coloured: fresh light blue, stale dim blue, unknown ("— ЕД") as stale. */
     val iobState: FaceValues.IobState? = null,
+    /** The short weekday under the date, "Wed" / "Ср" (the owner's word 03.12); empty - none. */
+    val weekdayText: String = "",
 ) {
     /** The graph has a forecast to draw. */
     val hasForecast: Boolean get() = graph.forecast.isNotEmpty()
@@ -90,6 +92,7 @@ data class FaceModel(
                 ageMs = ageMs,
                 iobText = iobText,
                 iobState = iobState,
+                weekdayText = FaceText.weekday(now, zone, labels),
             )
         }
     }

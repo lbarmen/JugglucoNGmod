@@ -4,4 +4,6 @@
 <resources>
     <!-- before the pump's active insulin on the small line: "IOB 2.4" -->
     <string name="mod_aod_iob">IOB</string>
+    <!-- before the insulin left in the pump's reservoir, whole units, on the same line: "IOB 2.4 · Res 85" -->
+    <string name="mod_aod_reservoir">Res</string>
 </resources>

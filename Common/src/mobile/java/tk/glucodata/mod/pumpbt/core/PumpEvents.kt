@@ -36,6 +36,8 @@ internal data class PumpCycle(
     /** IDD Status therapy control state: 0x33 stop, 0x3C pause, 0x55 run. */
     val therapyState: Int? = null,
     val reservoirUnits: Double? = null,
+    /** IDD Status "reservoir attached"; null - no status came in the cycle. */
+    val reservoirAttached: Boolean? = null,
     val iobUnits: Double? = null,
     val basalRate: Double? = null,
     /** The "active basal" answer came. */
