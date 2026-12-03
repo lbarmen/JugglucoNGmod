@@ -27,7 +27,8 @@ class HealthRegisterRetryWorker(context: Context, params: WorkerParameters) : Wo
         val outcome = try {
             val app = applicationContext
             val source = HealthSources.current
-            if (source == null) {
+            // build 31: collection off - no subscription to retry
+            if (source == null || !HealthCollect.isOn(app)) {
                 Outcome.DONE
             } else {
                 attempt(

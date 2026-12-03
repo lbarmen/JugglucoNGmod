@@ -70,7 +70,12 @@ data class FaceSnapshot(
     val watchBatteryPercent: Int?,
     val forecast: List<FacePoint> = emptyList(),
     val pumpIob: FacePumpIob? = null,
+    /** The traffic light's limits this snapshot was read with (build 31: read once a read); `null` - not given. */
+    val limits: FaceLimits? = null,
 )
+
+/** The four limits of upstream's traffic light in display units ([ModFaceSource.limits]). */
+data class FaceLimits(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
 
 /**
  * Which [FaceSource] the face uses: upstream's data ([ModFaceSource]) or, in a local trial build only, made-up values.

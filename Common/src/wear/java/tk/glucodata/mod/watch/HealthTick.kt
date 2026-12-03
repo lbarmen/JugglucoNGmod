@@ -18,6 +18,8 @@ object HealthTick {
 
     /** A tick received at [nowMs]: calls [onTickForHealth] unless one went through within [MIN_GAP_MS]. */
     fun onTick(context: Context, nowMs: Long): Boolean {
+        // build 31: collection off and frozen - nothing at all for health (no write, no task, no send)
+        if (try { tk.glucodata.mod.health.HealthCollect.idle(context) } catch (_: Throwable) { false }) return false
         val prefs = PhoneBatteryStore.prefs(context)
         val last = if (prefs.contains(KEY_LAST)) prefs.getLong(KEY_LAST, 0L) else null
         if (!shouldRun(nowMs, last)) return false

@@ -10,6 +10,14 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-27 (in `main`, no tag yet)
 For the user:
+- 2026-12-03 — the watch uses less battery. While our watch face is on, the author's complications and tile are not
+  asked to update on every reading (24 requests to the system a minute before; the tile, if added, at most once a
+  minute; on another face the author's complications work as before). Heart rate and steps collection on the watch
+  is off by default, also after an update: the switch "Collect heart rate and steps" on the watch's
+  "JugglucoNGmod - health" page; off, the watch drops its Health Services subscription, sends what it had queued
+  once and sends nothing more, so the phone's "JugglucoNGmod watch" screen keeps the last heart rate, steps and
+  watch battery with their time. On, it works as before, but sends at most every 30 min and never asks for an early
+  delivery on the phone's tick. Glucose, active insulin, alarms and the face's minute frame are unchanged.
 - 2026-12-03 — the insulin left in the pump's reservoir on the phone's always-on display and the widget, on the
   active insulin line: "IOB 2.4 · Res 85" (whole units, rounded down); as fresh as the active insulin: up to 30 min
   after the pump's reading the number alone, up to 5 h with the reading's time, then nothing; no reservoir in the
@@ -32,6 +40,10 @@ For the user:
   "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-03 — unit tests for the complication-refresh slot (our face on or off, the tile's gap) and the heart rate
+  freeze (off by default, the freeze once, nothing on a tick or a delivery, the 30-minute rule when on); the face
+  reads its limits once a read and keeps its labels per locale; the phone's tick is one preferences write on the
+  watch.
 - 2026-12-03 — unit tests for the reservoir on the active insulin line and the weekday on the watch face.
 - 2026-12-02 — unit tests for the active insulin (the pump's curve, the set time, the self-check, the memory file,
   the journal copies) and for the new "Pump" window.

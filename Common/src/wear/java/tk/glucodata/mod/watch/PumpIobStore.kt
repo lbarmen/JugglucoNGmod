@@ -33,16 +33,33 @@ object PumpIobStore {
 
     /** Keeps the active insulin of [tick] received at [receivedAtMs] (watch time), or removes it when there is none. */
     fun save(context: Context, tick: ModWatchMessages.Tick, receivedAtMs: Long) {
+        val edit = PhoneBatteryStore.prefs(context).edit()
+        val change = put(context, edit, tick, receivedAtMs)
+        edit.apply()
+        announce(change)
+    }
+
+    /**
+     * [save] in two steps (build 31: a tick is one write of the file): puts the number into [edit] of
+     * [PhoneBatteryStore.prefs] and returns what [announce] needs once the caller applied it (`null` - no change).
+     */
+    fun put(context: Context, edit: android.content.SharedPreferences.Editor, tick: ModWatchMessages.Tick,
+            receivedAtMs: Long): Change? {
         val next = fromTick(tick, receivedAtMs)
         val old = read(context)
-        val edit = PhoneBatteryStore.prefs(context).edit()
         if (next == null) edit.remove(KEY_TENTHS).remove(KEY_AT)
         else edit.putInt(KEY_TENTHS, next.tenths).putLong(KEY_AT, next.valueAtMs)
-        edit.apply()
-        if (changed(old, next)) {
-            ModWatchLog.i(if (next == null) "pump iob: none" else "pump iob: received age=${tick.iob?.ageSec} s")
-            _revision.value = _revision.value + 1L
-        }
+        return if (changed(old, next)) Change(next == null, tick.iob?.ageSec) else null
+    }
+
+    /** A change [put] found: the number is gone ([none]) or came with [ageSec]. */
+    class Change(val none: Boolean, val ageSec: Int?)
+
+    /** After the edit of [put] was applied: the journal line and [revision] bumped - the face reads the new number. */
+    fun announce(change: Change?) {
+        if (change == null) return
+        ModWatchLog.i(if (change.none) "pump iob: none" else "pump iob: received age=${change.ageSec} s")
+        _revision.value = _revision.value + 1L
     }
 
     /** The kept number, any age; `null` - none. */
@@ -81,10 +98,16 @@ object TickOrder {
 
     /** Whether the tick sent at [sentAtMs] (phone time) is taken; a taken one becomes the last. */
     fun accept(context: Context, sentAtMs: Long): Boolean {
+        val edit = PhoneBatteryStore.prefs(context).edit()
+        return accept(context, sentAtMs, edit).also { if (it) edit.apply() }
+    }
+
+    /** [accept] into an edit of [PhoneBatteryStore.prefs] the caller applies (build 31: one write a tick). */
+    fun accept(context: Context, sentAtMs: Long, edit: android.content.SharedPreferences.Editor): Boolean {
         val prefs = PhoneBatteryStore.prefs(context)
         val last = if (prefs.contains(KEY_SENT_AT)) prefs.getLong(KEY_SENT_AT, 0L) else null
         if (!inOrder(last, sentAtMs)) return false
-        prefs.edit().putLong(KEY_SENT_AT, sentAtMs).apply()
+        edit.putLong(KEY_SENT_AT, sentAtMs)
         return true
     }
 

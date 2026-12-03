@@ -25,11 +25,14 @@ object PhoneBatteryStore {
 
     /** Keeps the battery of [tick], received at [receivedAtMs] (an unknown battery is kept as unknown). */
     fun save(context: Context, tick: ModWatchMessages.Tick, receivedAtMs: Long) {
-        prefs(context).edit()
-            .putInt(KEY_PERCENT, tick.batteryPercent ?: ModWatchMessages.BATTERY_UNKNOWN)
+        prefs(context).edit().also { put(it, tick, receivedAtMs) }.apply()
+    }
+
+    /** [save] into an edit of [prefs] the caller applies (build 31: a tick is one write of the file, not three). */
+    fun put(edit: android.content.SharedPreferences.Editor, tick: ModWatchMessages.Tick, receivedAtMs: Long) {
+        edit.putInt(KEY_PERCENT, tick.batteryPercent ?: ModWatchMessages.BATTERY_UNKNOWN)
             .putBoolean(KEY_CHARGING, tick.charging)
             .putLong(KEY_AT, receivedAtMs)
-            .apply()
     }
 
     /** The phone battery percent to show at [nowMs]; `null` - none, unknown or too old ("-" on the face). */

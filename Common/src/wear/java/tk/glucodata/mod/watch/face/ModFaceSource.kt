@@ -74,6 +74,7 @@ internal object ModFaceSource : FaceSource {
             watchBatteryPercent = guard { ModBattery.read(context)?.percent },
             forecast = forecast,
             pumpIob = guard { PumpIobStore.read(context) }?.let { FacePumpIob(it.tenths, it.valueAtMs) },
+            limits = limits,
         )
     }
 
@@ -87,7 +88,7 @@ internal object ModFaceSource : FaceSource {
         nowMs: Long,
         points: List<GlucosePoint>,
         lane: List<GlucosePoint>,
-        limits: Limits,
+        limits: FaceLimits,
     ): FaceReading? {
         val newest = newestIndex(lane)
         val live = guard { CurrentDisplaySource.resolveCurrent(FaceValues.SOURCE_MAX_AGE_MS, sensor) }
@@ -139,14 +140,11 @@ internal object ModFaceSource : FaceSource {
         } ?: points
     }
 
-    /** The four limits of upstream's traffic light in display units (`Natives`, `GlucoseRangeColors` defaults). */
-    data class Limits(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
-
     /**
      * The limits as the user set them, four native calls: read once per snapshot, off the main thread; the renderer
      * keeps them with the snapshot for the dots' colours (critic 7, N7).
      */
-    fun limits(isMmol: Boolean) = Limits(
+    fun limits(isMmol: Boolean) = FaceLimits(
         FaceValues.threshold(guard { Natives.targetlow() }, GlucoseRangeColors.defaultLow(isMmol)),
         FaceValues.threshold(guard { Natives.targethigh() }, GlucoseRangeColors.defaultHigh(isMmol)),
         FaceValues.threshold(guard { Natives.alarmverylow() }, GlucoseRangeColors.defaultVeryLow(isMmol)),
@@ -162,7 +160,7 @@ internal object ModFaceSource : FaceSource {
     fun trafficColor(value: Float, isMmol: Boolean): Int = trafficColor(value, isMmol, limits(isMmol))
 
     /** [trafficColor] by limits already read ([limits]): no native call, for every dot of every frame. */
-    fun trafficColor(value: Float, isMmol: Boolean, l: Limits): Int {
+    fun trafficColor(value: Float, isMmol: Boolean, l: FaceLimits): Int {
         return GlucoseValueTone.valueColorArgb(
             value = value,
             isDark = true,

@@ -9,8 +9,8 @@ import tk.glucodata.mod.watch.ModWatchLog
  * JugglucoNGmod, watch block (part 4): data from the source ([HealthSource], Health Services in part 4b) into the
  * queue. Heart rate goes into 1-minute means ([HrAggregator]); the day's step count goes as it is - the phone counts
  * the differences of totals within one day (part 5, [ModHealthBatch.stepsDelta]). After a delivery a batch goes by
- * itself when none went (or was tried) for [HealthConfig.SEND_AFTER_DATA_GAP_MS] - so the closed minutes leave with
- * the delivery that closed them; the phone's 5-minute `/mod/tick` is the fallback.
+ * itself when none went (or was tried) for [HealthConfig.SEND_AFTER_DATA_GAP_MS] (30 minutes since build 31); the
+ * phone's 5-minute `/mod/tick` is the fallback. With collection off (build 31, [HealthCollect]) nothing is taken.
  */
 object HealthIntake {
 
@@ -31,6 +31,14 @@ object HealthIntake {
         if (heartRate.isEmpty() && steps.isEmpty()) return
         try {
             val app = context.applicationContext ?: context
+            // build 31: collection off - a delivery that still comes is dropped (never queued, never sent), and the
+            // subscription that brought it is dropped again
+            if (!HealthCollect.isOn(app)) {
+                ModWatchLog.i("health data dropped: collection off")
+                val source = HealthSources.current ?: return
+                HealthCore.executor.execute { runCatching { source.unsubscribe(app, "data while off") } }
+                return
+            }
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 HealthCore.lightExecutor.execute { deliver(HealthCore.get(app), heartRate, steps, HealthSender::dataClient) }
             } else {

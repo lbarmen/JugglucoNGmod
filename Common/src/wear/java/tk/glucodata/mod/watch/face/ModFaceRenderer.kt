@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.glucosecomplication.ComplicationRenderer
 import tk.glucodata.mod.watch.ModWatchLog
+import tk.glucodata.mod.watch.NoComplicationRefresh
 import tk.glucodata.mod.watch.PumpIobStore
 import tk.glucodata.mod.watch.SignalBudget
 
@@ -91,7 +92,7 @@ internal class ModFaceRenderer(
         val snapshot: FaceSnapshot,
         val labels: FaceLabels,
         val readAtMs: Long,
-        val limits: ModFaceSource.Limits?,
+        val limits: FaceLimits?,
         val signal: Long,
         val order: Long,
     )
@@ -127,6 +128,12 @@ internal class ModFaceRenderer(
         if (key == FaceSettings.KEY_GRAPH_HOURS) refresh()
     }
 
+    /** This renderer counts as our face drawn for [NoComplicationRefresh] (build 31); cleared once by [onDestroy]. */
+    private val counted = AtomicBoolean(false)
+
+    /** The face's words, read from the resources once per locale (build 31), not on every read. */
+    @Volatile private var labelsKept: Pair<java.util.Locale?, FaceLabels>? = null
+
     /** The layout of the last frame, for the tap on the value. */
     @Volatile var lastLayout: FaceLayout.Layout? = null
         private set
@@ -142,6 +149,17 @@ internal class ModFaceRenderer(
             guarded { FaceSettings.prefs(context).registerOnSharedPreferenceChangeListener(settingsListener) }
             refresh()
         }
+        // build 31: while our face is drawn, upstream's complications are not asked to update on each reading
+        guarded {
+            if (!watchState.isHeadless && counted.compareAndSet(false, true)) NoComplicationRefresh.faceStarted()
+        }
+    }
+
+    /** [FaceLabels] for the current locale, kept until the locale changes. */
+    private fun labels(): FaceLabels {
+        val locale = guarded { context.resources.configuration.locales[0] }
+        labelsKept?.let { (keptLocale, kept) -> if (keptLocale == locale) return kept }
+        return FaceLabels.from(context).also { labelsKept = locale to it }
     }
 
     /** The minute (of the frame's clock) of the last read made by a dim frame ([ambientReadDue]). */
@@ -195,8 +213,9 @@ internal class ModFaceRenderer(
             val hours = FaceSettings.hours(context)
             graphHours = hours
             val snapshot = FaceSources.get().snapshot(context, now, hours)
-            Kept(snapshot, FaceLabels.from(context), now, guarded { ModFaceSource.limits(snapshot.isMmol) }, signal,
-                order)
+            // build 31: the limits the snapshot was read with (one set of native calls a read), else read here
+            val limits = snapshot.limits ?: guarded { ModFaceSource.limits(snapshot.isMmol) }
+            Kept(snapshot, labels(), now, limits, signal, order)
         } catch (t: Throwable) {
             readFailed(t, begin)
             return
@@ -258,7 +277,7 @@ internal class ModFaceRenderer(
             val isMmol = data?.snapshot?.isMmol ?: ComplicationRenderer.isMmol()
             val snapshot = data?.snapshot?.copy(nowMs = now) ?: FaceSnapshot(now, isMmol, true, graphHours, null,
                 emptyList(), emptyList(), 0f, 0f, null, null)
-            val labels = data?.labels ?: FaceLabels.from(context)
+            val labels = data?.labels ?: labels()
             val model = FaceModel.build(snapshot, zonedDateTime.zone, labels, ambient)
             // 20.11: a frame a second while the age is written in seconds, else a minute (the dim mode: the system's
             // minute tick whatever this says)
@@ -296,6 +315,7 @@ internal class ModFaceRenderer(
     }
 
     override fun onDestroy() {
+        guarded { if (counted.compareAndSet(true, false)) NoComplicationRefresh.faceStopped() }
         guarded { FaceSettings.prefs(context).unregisterOnSharedPreferenceChangeListener(settingsListener) }
         guarded { scope.cancel() }
         super.onDestroy()

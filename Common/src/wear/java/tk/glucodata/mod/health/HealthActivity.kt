@@ -23,7 +23,9 @@ import tk.glucodata.mod.watch.ModWatchLog
  * JugglucoNGmod, watch block (part 4b): the page "JugglucoNGmod - health" with its own entry in the watch's app list:
  * what heart rate and steps may collect (permissions, asked in Glucove's order - [HealthPermissions.nextStep]), the
  * subscription, when the last batch went to the phone, the rows waiting, the last failure, and "Send now"
- * ([HealthHandOver.sendNow]). Upstream's watch app is not touched.
+ * ([HealthHandOver.sendNow]). Upstream's watch app is not touched. Build 31: the switch "Collect heart rate and
+ * steps" on top ([HealthCollect], off by default) - off, the page says so and shows neither "Allow access" nor
+ * "Send now", and asks for no permission (the ones given stay).
  *
  * A plain [Activity] with views made in code (no Compose), as our face editor. It never names Health Services: the
  * subscription goes through [HealthSources.current]. Disk reads run on [HealthCore.lightExecutor], subscribing on
@@ -35,6 +37,7 @@ class HealthActivity : Activity() {
     private lateinit var lines: TextView
     private lateinit var allow: Button
     private lateinit var send: Button
+    private lateinit var collect: Button
     @Volatile private var askedBackground = false
     private var resumed = false
 
@@ -61,6 +64,7 @@ class HealthActivity : Activity() {
         resumed = true
         main.post(tick)
         // A permission given in the system settings meanwhile, or a subscription lost: subscribe (Glucove did so too).
+        // Build 31: only with collection on.
         if (supported() && HealthPermissions.read(this).any) subscribeIfNone()
     }
 
@@ -84,12 +88,18 @@ class HealthActivity : Activity() {
             textSize = 16f
             gravity = Gravity.CENTER
         })
+        val minHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics).toInt()
+        collect = Button(this).apply {
+            setText(R.string.mod_watch_health_collect_off)
+            this.minHeight = minHeight
+            setOnClickListener { onCollect() }
+        }
+        column.addView(collect)
         lines = TextView(this).apply {
             textSize = 13f
             gravity = Gravity.CENTER
         }
         column.addView(lines)
-        val minHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics).toInt()
         allow = Button(this).apply {
             setText(R.string.mod_watch_health_allow)
             this.minHeight = minHeight
@@ -106,6 +116,7 @@ class HealthActivity : Activity() {
             lines.setText(R.string.mod_watch_health_old_android)
             allow.visibility = View.GONE
             send.visibility = View.GONE
+            collect.visibility = View.GONE
         }
         return ScrollView(this).apply {
             isFillViewport = true
@@ -121,6 +132,7 @@ class HealthActivity : Activity() {
         val waiting: Int,
         val error: String,
         val askedBackground: Boolean,
+        val collecting: Boolean,
     )
 
     private fun refresh() {
@@ -137,6 +149,7 @@ class HealthActivity : Activity() {
                         waiting = HealthCore.get(app).buffer.count(),
                         error = state.lastError.ifEmpty { state.registerError },
                         askedBackground = state.askedBackground,
+                        collecting = HealthCollect.isOn(app),
                     )
                     main.post { show(shown) }
                 } catch (t: Throwable) {
@@ -151,6 +164,16 @@ class HealthActivity : Activity() {
     private fun show(s: Shown) {
         if (isFinishing || isDestroyed) return
         askedBackground = s.askedBackground
+        collect.setText(if (s.collecting) R.string.mod_watch_health_collect_on else R.string.mod_watch_health_collect_off)
+        if (!s.collecting) {
+            // build 31: off - say so plainly; no permission asked, nothing to send
+            val waiting = if (s.waiting > 0) "\n" + getString(R.string.mod_watch_health_waiting, s.waiting) else ""
+            lines.text = getString(R.string.mod_watch_health_off_text) + waiting
+            allow.visibility = View.GONE
+            send.visibility = View.GONE
+            return
+        }
+        send.visibility = View.VISIBLE
         fun mark(ok: Boolean) = getString(if (ok) R.string.mod_watch_health_yes else R.string.mod_watch_health_no)
         val types = s.registered.split(',').filter { it.isNotEmpty() }.map {
             getString(if (it == "hr") R.string.mod_watch_health_hr else R.string.mod_watch_health_steps)
@@ -227,10 +250,25 @@ class HealthActivity : Activity() {
         }
     }
 
+    /** The switch (build 31): on subscribes again, off freezes (drops the subscription, sends the queue once). */
+    private fun onCollect() {
+        val app = applicationContext
+        HealthCore.lightExecutor.execute {
+            try {
+                if (HealthCollect.isOn(app)) HealthCollect.turnOff(app) else HealthCollect.turnOn(app)
+            } catch (t: Throwable) {
+                ModWatchLog.w("health page switch failed: ${t.javaClass.simpleName}")
+            }
+            main.post { if (resumed) refresh() }
+        }
+    }
+
     private fun subscribeIfNone() {
         val app = applicationContext
         HealthCore.lightExecutor.execute {
-            val none = runCatching { HealthCore.get(app).state.registeredTypes.isEmpty() }.getOrDefault(false)
+            val none = runCatching {
+                HealthCollect.isOn(app) && HealthCore.get(app).state.registeredTypes.isEmpty()
+            }.getOrDefault(false)
             if (none) main.post { subscribe("page") }
         }
     }

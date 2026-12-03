@@ -11,9 +11,10 @@ import com.google.android.gms.wearable.WearableListenerService
  *
  * `/mod/tick` (part 2): the phone battery goes to [PhoneBatteryStore] with the watch's time of receipt, the pump's
  * active insulin to [PumpIobStore] (watch face, 20.11; a tick without it removes the kept one; neither from a tick
- * older than one already taken, [TickOrder]), and the tick - not one sent for the active insulin alone -
+ * older than one already taken, [TickOrder]; one write of our preferences file since build 31), and the tick - not one sent for the active insulin alone -
  * wakes the heart rate and steps hand-over ([HealthTick], filled by part 4) and the history hole check
- * ([HistoryGapFill]).
+ * ([HistoryGapFill]); with heart rate and steps collection off (build 31, [tk.glucodata.mod.health.HealthCollect]) the
+ * hand-over does nothing. Each tick claims upstream's two slots again ([NoOngoingActivity], [NoComplicationRefresh]).
  *
  * `/mod/alerts` (parts 7b, 7d): the phone's alert settings, written into upstream's alert preferences and native
  * thresholds of the watch unless overtaken ([WatchAlertStore]) - their Notify and AlertRepository read them at the
@@ -40,28 +41,35 @@ class ModWearListener : WearableListenerService() {
                         return false
                     }
                     // critic 9, L3: a tick older than one already taken (two sending threads on the phone) leaves
-                    // the battery and the active insulin as they are
+                    // the battery and the active insulin as they are. Build 31: the order, the battery and the active
+                    // insulin go into our preferences file as one write.
+                    val edit = PhoneBatteryStore.prefs(context).edit()
                     val inOrder = try {
-                        TickOrder.accept(context, tick.sentAtMs)
+                        TickOrder.accept(context, tick.sentAtMs, edit)
                     } catch (_: Throwable) {
                         true
                     }
+                    var iobChange: PumpIobStore.Change? = null
                     if (inOrder) {
-                        PhoneBatteryStore.save(context, tick, nowMs)
+                        PhoneBatteryStore.put(edit, tick, nowMs)
                         // the pump's active insulin for the face; a tick without it removes the kept one
                         try {
-                            PumpIobStore.save(context, tick, nowMs)
+                            iobChange = PumpIobStore.put(context, edit, tick, nowMs)
                         } catch (t: Throwable) {
                             ModWatchLog.w("pump iob not kept: ${t.javaClass.simpleName}")
                         }
                     } else {
                         ModWatchLog.i("watch listener: tick out of order")
                     }
+                    edit.apply()
+                    // after the write: the face reads the new number at once
+                    PumpIobStore.announce(iobChange)
                     // critic 9, M1: the active insulin's own tick does not start the hand-over and the hole check
                     val cycle = tick.reason != ModWatchMessages.REASON_IOB
                     if (cycle) HealthTick.onTick(context, nowMs)
                     if (cycle) HistoryGapFill.onTick(context, nowMs)
                     NoOngoingActivity.claim()
+                    NoComplicationRefresh.claim()
                     return true
                 }
                 ModWatchMessages.PATH_ALERTS -> return WatchAlertStore.onMessage(context, data)

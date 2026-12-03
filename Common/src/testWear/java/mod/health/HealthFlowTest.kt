@@ -245,30 +245,32 @@ class HealthFlowTest {
     }
 
     @Test
-    fun deliveryDoesNotSendWithinAMinuteOfTheLastAttempt() {
-        assertEquals(60_000L, HealthConfig.SEND_AFTER_DATA_GAP_MS)
+    fun deliveryDoesNotSendWithinThirtyMinutesOfTheLastAttempt() {
+        // build 31, battery item 2 of 03.12.2026: was a minute
+        assertEquals(30 * minute, HealthConfig.SEND_AFTER_DATA_GAP_MS)
         val core = core()
         val sink = FakeSink()
         core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0, 66f, "n=1;min=66;max=66")))
         HealthSender.send(core, null, sink, t0)
         val items = sink.batches.size
         core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0 + minute, 67f, "n=1;min=67;max=67")))
-        assertNull(HealthSender.sendIfDue(core, null, sink, t0 + minute - 1))
+        assertNull(HealthSender.sendIfDue(core, null, sink, t0 + minute))
+        assertNull(HealthSender.sendIfDue(core, null, sink, t0 + 30 * minute - 1))
         assertEquals(items, sink.batches.size)
-        assertTrue(HealthSender.sendIfDue(core, null, sink, t0 + minute)!!.items > 0)
+        assertTrue(HealthSender.sendIfDue(core, null, sink, t0 + 30 * minute)!!.items > 0)
     }
 
     @Test
-    fun theMinuteRuleOfASendAfterADelivery() {
+    fun theThirtyMinuteRuleOfASend() {
         assertTrue(HealthSender.dueAfterData(lastMs = 0L, nowMs = t0)) // nothing went yet
         assertFalse(HealthSender.dueAfterData(lastMs = t0, nowMs = t0))
-        assertFalse(HealthSender.dueAfterData(lastMs = t0, nowMs = t0 + 59_999))
-        assertTrue(HealthSender.dueAfterData(lastMs = t0, nowMs = t0 + minute))
+        assertFalse(HealthSender.dueAfterData(lastMs = t0, nowMs = t0 + 30 * minute - 1))
+        assertTrue(HealthSender.dueAfterData(lastMs = t0, nowMs = t0 + 30 * minute))
         assertTrue(HealthSender.dueAfterData(lastMs = t0, nowMs = t0 - minute)) // the clock went back
     }
 
     @Test
-    fun eachDeliverySendsTheClosedMinutesAtMostOnceAMinute() {
+    fun deliveriesSendTheClosedMinutesAtMostEveryThirtyMinutes() {
         val core = core()
         val sink = FakeSink()
         fun deliverAt(atMs: Long, vararg readings: Long) {
@@ -281,82 +283,75 @@ class HealthFlowTest {
         assertEquals(listOf(t0), sink.rows(ModHealthBatch.KIND_HR1).map { it.timeMs })
         assertEquals(t0 + 90_000, core.state.lastSentAt)
         val afterFirst = sink.batches.size
-        // 40 s later: the minute it closes is queued, not sent
-        deliverAt(t0 + 2 * minute + 10_000, t0 + minute + 10_000, t0 + 2 * minute)
+        // 2 and 28 minutes later: the minutes they close are queued, not sent
+        deliverAt(t0 + 3 * minute + 30_000, t0 + minute + 10_000, t0 + 2 * minute, t0 + 3 * minute)
+        deliverAt(t0 + 29 * minute + 30_000, t0 + 28 * minute, t0 + 29 * minute)
         assertEquals(afterFirst, sink.batches.size)
         assertTrue(core.buffer.count() > 0)
-        // 2 minutes after the first send: the waiting minute goes with this one's
-        deliverAt(t0 + 3 * minute + 30_000, t0 + 2 * minute + 10_000, t0 + 3 * minute)
-        assertEquals(listOf(t0, t0 + minute, t0 + 2 * minute), sink.rows(ModHealthBatch.KIND_HR1).map { it.timeMs })
-        assertEquals(t0 + 3 * minute + 30_000, core.state.lastSentAt)
+        // 30 minutes after the first send: everything waiting goes with this one's
+        deliverAt(t0 + 31 * minute + 30_000, t0 + 30 * minute, t0 + 31 * minute)
+        assertEquals(listOf(t0, t0 + minute, t0 + 2 * minute, t0 + 3 * minute, t0 + 28 * minute, t0 + 29 * minute,
+            t0 + 30 * minute),
+            sink.rows(ModHealthBatch.KIND_HR1).map { it.timeMs })
+        assertEquals(t0 + 31 * minute + 30_000, core.state.lastSentAt)
         assertEquals(0, core.buffer.count())
     }
 
     @Test
-    fun tickFlushesWaitsForTheDataClosesTheWindowWithFiveSecondsGraceAndSends() {
+    fun aTickNeverFlushesClosesTheUncoveredWindowWithTwoMinutesGraceAndSends() {
+        // build 31: no early delivery on a tick - the windows no delivery covered close as a delivery closes them
         val core = core()
-        HealthIntake.deliverNow(core, listOf(HeartRate(t0 + 4 * minute + 10_000, 60f)), emptyList(), t0 + 4 * minute + 10_000)
-        now = t0 + 5 * minute + HealthConfig.HR_GRACE_REFRESH_MS
-        val source = object : FakeSource() {
-            override fun flush(context: Context): Boolean {
-                super.flush(context)
-                // Health Services answers the flush a little later, from its own thread.
-                Thread {
-                    Thread.sleep(100)
-                    HealthIntake.deliverNow(core, listOf(HeartRate(t0 + 4 * minute + 50_000, 70f)), emptyList(), now)
-                }.start()
-                return true
-            }
-        }
+        HealthIntake.deliverNow(core, listOf(HeartRate(t0 + 4 * minute + 10_000, 60f), HeartRate(t0 + 5 * minute + 10_000, 70f)),
+            emptyList(), t0 + 5 * minute + 10_000)
+        now = t0 + 6 * minute + HealthConfig.HR_GRACE_REFRESH_MS
+        val source = FakeSource()
         val sink = FakeSink()
         val r = HealthHandOver.run(core, source, sink, flushWaitMs = 5_000)
         assertFalse(r.failed)
-        assertEquals(1, source.flushes)
+        assertEquals(0, source.flushes)
         assertEquals(now, source.maintainedAt)
-        assertEquals(listOf(Sample(ModHealthBatch.KIND_HR1, t0 + 4 * minute, 65f, "n=2;min=60;max=70")), sink.rows(ModHealthBatch.KIND_HR1))
+        // t0+4 closed with the delivery; t0+5 ended 5 s ago - it waits for a delivery or two minutes
+        assertEquals(listOf(t0 + 4 * minute), sink.rows(ModHealthBatch.KIND_HR1).map { it.timeMs })
+        assertEquals(1, core.openHeartRateWindows)
         assertTrue(sink.rows(ModHealthBatch.KIND_HR5).isEmpty()) // the watch makes no 5-minute rows any more
-        assertEquals(0, core.openHeartRateWindows)
     }
 
     @Test
-    fun aTickRightAfterADeliverySentEverythingOnlyChecksTheSubscription() {
-        // critic 7k, N3: no flush and no batch of one or two rows within a minute of a good send with an empty queue
+    fun aTickWithinThirtyMinutesOfTheLastBatchOnlyChecksTheSubscription() {
         val core = core()
         val sink = FakeSink()
         core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0, 66f, "n=1;min=66;max=66")))
         HealthSender.send(core, null, sink, t0)
         val items = sink.batches.size
+        core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0 + minute, 67f, "n=1;min=67;max=67")))
         val source = FakeSource()
-        now = t0 + 30_000
+        now = t0 + 29 * minute
         HealthHandOver.run(core, source, sink, flushWaitMs = 200)
         assertEquals(0, source.flushes)
         assertEquals(now, source.maintainedAt)
-        assertEquals(items, sink.batches.size)
-        // "send now" always runs
+        assertEquals(items, sink.batches.size) // something waits, still nothing goes
+        assertFalse(HealthHandOver.tickSends(core.state, now))
+        // "send now" always runs, with the flush
         HealthHandOver.run(core, source, sink, flushWaitMs = 200, forceStatus = true)
         assertEquals(1, source.flushes)
-        // something waits in the queue: the tick runs
-        val again = FakeSource()
-        now = t0 + 40_000
-        core.state.lastSentAt = t0
-        core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0 + minute, 67f, "n=1;min=67;max=67")))
-        HealthHandOver.run(core, again, sink, flushWaitMs = 200)
-        assertEquals(1, again.flushes)
-        // a minute after the send: the tick runs as before
+        // 30 minutes after the last attempt: the tick sends, without a flush
         val later = FakeSource()
-        core.state.lastSentAt = t0
-        now = t0 + minute
+        now = t0 + 29 * minute + 30 * minute
+        assertTrue(HealthHandOver.tickSends(core.state, now))
+        core.buffer.append(listOf(Sample(ModHealthBatch.KIND_HR1, t0 + 2 * minute, 68f, "n=1;min=68;max=68")))
+        val before = sink.batches.size
         HealthHandOver.run(core, later, sink, flushWaitMs = 200)
-        assertEquals(1, later.flushes)
+        assertEquals(0, later.flushes)
+        assertTrue(sink.batches.size > before)
     }
 
     @Test
-    fun tickWithoutDataWaitsAtMostTheFlushWaitAndStillSends() {
+    fun sendNowWithoutDataWaitsAtMostTheFlushWaitAndStillSends() {
         val core = core()
         core.buffer.append(listOf(Sample(ModHealthBatch.KIND_STEPS_DAY, t0, 1234f, (t0 - 60 * minute).toString())))
         val sink = FakeSink()
         val started = System.nanoTime()
-        HealthHandOver.run(core, FakeSource(), sink, flushWaitMs = 200)
+        HealthHandOver.run(core, FakeSource(), sink, flushWaitMs = 200, forceStatus = true)
         val tookMs = (System.nanoTime() - started) / 1_000_000
         assertTrue("took $tookMs ms", tookMs in 150..3_000)
         assertEquals(1, sink.rows(ModHealthBatch.KIND_STEPS_DAY).size)
@@ -369,7 +364,7 @@ class HealthFlowTest {
             override fun flush(context: Context): Boolean = throw IllegalStateException("no service")
         }
         val started = System.nanoTime()
-        HealthHandOver.run(core, source, FakeSink(), flushWaitMs = 5_000)
+        HealthHandOver.run(core, source, FakeSink(), flushWaitMs = 5_000, forceStatus = true)
         assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000)
     }
 
@@ -401,7 +396,7 @@ class HealthFlowTest {
             }
         }
         val started = System.nanoTime()
-        val r = HealthHandOver.submit(core, source, sink, flushWaitMs = 5_000).get(10, TimeUnit.SECONDS)
+        val r = HealthHandOver.submit(core, source, sink, flushWaitMs = 5_000, forceStatus = true).get(10, TimeUnit.SECONDS)
         val tookMs = (System.nanoTime() - started) / 1_000_000
         HealthCore.executor.submit {}.get(10, TimeUnit.SECONDS) // the send queued by the delivery is done too
         assertFalse(r.failed)
