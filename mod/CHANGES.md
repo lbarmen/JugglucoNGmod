@@ -49,6 +49,13 @@ For the user:
   "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-04 — each release also carries the phone and watch APKs under a name that is the same in every release
+  (`JugglucoNGmod.apk`, `JugglucoNGmod-wear.apk`, byte for byte the versioned files), so the front page's download
+  buttons can lead to the latest release without an edit: `mod/publish-candidate.py` uploads the copies, checks
+  GitHub's digests of all 5 files and, after publishing, that `releases/latest/download/<name>` leads to the new
+  release; `--verify` accepts an older release without the copies; the release text names them. The buttons'
+  pictures are PNG now (the SVG stays as their source): some viewers do not show SVG pictures. The in-app update is
+  unchanged (`update-manifest.json` names the versioned file).
 - 2026-12-03 — unit tests for the complication-refresh slot (our face on or off, the tile's gap) and the heart rate
   freeze (off by default, the freeze once, nothing on a tick or a delivery, the 30-minute rule when on); the face
   reads its limits once a read and keeps its labels per locale; the phone's tick is one preferences write on the
