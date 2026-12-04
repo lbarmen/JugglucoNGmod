@@ -11,10 +11,14 @@ and must equal GitHub's own record of the candidate run: the sha256 lines its bu
                                                         tag, GitHub's digests checked, the draft deleted (a draft is
                                                         seen only with write access; the in-app updater skips drafts)
   python mod/publish-candidate.py mod-X.Y.Z-N --publish --checked "TEXT"
-                                                        the checks; a draft with the 3 files; their digests; the
-                                                        annotated tag; the release made normal and Latest; checked
-                                                        again, also as an anonymous visitor
+                                                        the checks; a draft with the 3 files and the 2 fixed-name
+                                                        copies; their digests; the annotated tag; the release made
+                                                        normal and Latest; checked again, also as an anonymous visitor
   python mod/publish-candidate.py mod-X.Y.Z-N --verify  read only: a published release = the kept copy
+
+The 2 fixed-name copies (JugglucoNGmod.apk, JugglucoNGmod-wear.apk) are byte for byte the phone and watch APKs: the
+front page's download buttons link to releases/latest/download/<name>, which GitHub resolves only for a file name that
+is the same in every release. The in-app updater does not use them (update-manifest.json names the versioned file).
 
 --checked (required with --publish) records the owner's "all ok": what was checked, where, when - one line of plain
 English, nothing personal; it becomes the third line of the public tag message. The script cannot hear the owner:
@@ -35,6 +39,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,6 +66,9 @@ RUN_URL_RE = re.compile(r'^https://github\.com/' + re.escape(REPO) + r'/actions/
 LOG_HASH_RE = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ([0-9a-f]{64})  (\S+)\s*$')
 NOREPLY = '@users.noreply.github.com'
 UA = 'JugglucoNGmod-publish-check'
+# copies under a name that is the same in every release, for the front page's buttons (releases/latest/download/...)
+STABLE_PHONE = 'JugglucoNGmod.apk'
+STABLE_WEAR = 'JugglucoNGmod-wear.apk'
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
@@ -142,6 +150,26 @@ def anon(url, accept='application/vnd.github+json'):
             return r.read()
     except (urllib.error.URLError, OSError) as e:
         raise Stop(f'anonymous GET {url}: {e}')
+
+
+class _NoFollow(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # the 3xx answer then comes as an HTTPError with its Location
+
+
+def anon_redirect(url):
+    """Where GitHub sends an anonymous visitor from url (the Location of its redirect), without following it;
+    None when it answers without a redirect."""
+    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': UA})
+    try:
+        urllib.request.build_opener(_NoFollow).open(req, timeout=60).close()
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            return e.headers.get('Location')
+        raise Stop(f'anonymous HEAD {url}: HTTP {e.code}')
+    except (urllib.error.URLError, OSError) as e:
+        raise Stop(f'anonymous HEAD {url}: {e}')
+    return None
 
 
 def remote_tag(tag):
@@ -278,7 +306,17 @@ def check_local(folder, version, n, c):
         c.bad('gate', f'{folder.name} is not marked installed: only the candidate on the phone is published '
                       f'(python mod/apk-keep.py installed {folder.name}, once it is there)')
     return {'rid': rid, 'run_url': info['run'], 'main': main, 'hashes': hashes, 'sizes': sizes, 'files': files,
-            'notes': notes, 'installed': installed, 'upstream': vname.rsplit('-phone-mod', 1)[0]}
+            'stable': {STABLE_PHONE: phone, STABLE_WEAR: wear}, 'notes': notes, 'installed': installed,
+            'upstream': vname.rsplit('-phone-mod', 1)[0]}
+
+
+def release_files(loc, with_copies=True):
+    """What a release carries -> {name: (sha256, size)}: the 3 files of the run and the 2 fixed-name copies."""
+    want = {name: (h, loc['sizes'][name]) for name, h in loc['hashes'].items()}
+    if with_copies:
+        for name, src in loc['stable'].items():
+            want[name] = want[src.name]
+    return want
 
 
 # ---------- GitHub, read only ----------
@@ -381,11 +419,21 @@ def drop_drafts(tag):
 
 
 def upload_draft(tag, title, loc):
-    say(f'upload {", ".join(p.name for p in loc["files"])} '
-        f'({sum(loc["sizes"].values()) // (1 << 20)} MB) into a draft {tag}...')
-    t0 = time.time()
-    sh(['gh', 'release', 'create', tag, '-R', REPO, '--draft', '--target', loc['main'], '--title', title,
-        '--notes-file', str(loc['notes']), *[str(p) for p in loc['files']]], timeout=3600)
+    want = release_files(loc)
+    with tempfile.TemporaryDirectory(prefix='mod-publish-') as tmp:
+        copies = []
+        for name, src in loc['stable'].items():  # the asset name is the file name: copy, do not rename the kept file
+            dst = Path(tmp) / name
+            shutil.copyfile(src, dst)
+            if keep.sha256(dst) != want[name][0]:
+                raise Stop(f'the copy {name} of {src.name} differs from it')
+            copies.append(dst)
+        up = [*loc['files'], *copies]
+        say(f'upload {", ".join(p.name for p in up)} '
+            f'({sum(size for _, size in want.values()) // (1 << 20)} MB) into a draft {tag}...')
+        t0 = time.time()
+        sh(['gh', 'release', 'create', tag, '-R', REPO, '--draft', '--target', loc['main'], '--title', title,
+            '--notes-file', str(loc['notes']), *[str(p) for p in up]], timeout=3600)
     drafts = [r for r in releases() if r['tag_name'] == tag and r['draft']]
     if len(drafts) != 1:
         raise Stop(f'expected one draft of {tag} after the upload, found {len(drafts)}')
@@ -395,8 +443,9 @@ def upload_draft(tag, title, loc):
     return drafts[0]
 
 
-def check_assets(rel_id, loc, c, ctx):
-    """GitHub's own sha256 (asset digest) and size of each file = the kept copy; exactly the 3 files."""
+def check_assets(rel_id, loc, c, ctx, copies_needed=True):
+    """GitHub's own sha256 (asset digest) and size of each file = the kept copy; exactly the 3 files and the 2
+    fixed-name copies. copies_needed=False (--verify): a release made before the copies came may lack both."""
     assets = []
     for i in range(8):
         assets = api(f'repos/{REPO}/releases/{rel_id}').get('assets') or []
@@ -404,18 +453,22 @@ def check_assets(rel_id, loc, c, ctx):
             break
         time.sleep(5)
     have = {a['name']: a for a in assets}
+    with_copies = copies_needed or any(name in have for name in loc['stable'])
+    if not with_copies:
+        say(f'note  {ctx}: no fixed-name copies ({", ".join(loc["stable"])}) - a release made before them')
+    want = release_files(loc, with_copies)
     bad = 0
-    if set(have) != set(loc['hashes']):
+    if set(have) != set(want):
         bad += 1
-        c.bad('files', f'{ctx}: files {sorted(have)}, expected {sorted(loc["hashes"])}')
-    for name, h in loc['hashes'].items():
+        c.bad('files', f'{ctx}: files {sorted(have)}, expected {sorted(want)}')
+    for name, (h, size) in want.items():
         a = have.get(name)
-        if a and (a.get('digest') != f'sha256:{h}' or a.get('size') != loc['sizes'][name] or a.get('state') != 'uploaded'):
+        if a and (a.get('digest') != f'sha256:{h}' or a.get('size') != size or a.get('state') != 'uploaded'):
             bad += 1
             c.bad('files', f'{ctx}: {name} on GitHub is {a.get("digest")}, {a.get("size")} bytes, {a.get("state")}; '
-                           f'the kept copy is sha256:{h[:12]}..., {loc["sizes"][name]} bytes')
+                           f'the kept copy is sha256:{h[:12]}..., {size} bytes')
     if not bad:
-        c.ok(f'{ctx}: GitHub\'s sha256 and size of the 3 files = the kept copy')
+        c.ok(f'{ctx}: GitHub\'s sha256 and size of the {len(want)} files = the kept copy')
     return have
 
 
@@ -521,7 +574,7 @@ def check_published(loc, tag, c, want_latest, rel_id=None):
         return
     if rel['draft'] or rel['prerelease'] or (rel_id and rel['id'] != rel_id):
         c.bad('files', f'{tag}: draft {rel["draft"]}, pre-release {rel["prerelease"]}, id {rel["id"]}')
-    have = check_assets(rel['id'], loc, c, f'release {tag}')
+    have = check_assets(rel['id'], loc, c, f'release {tag}', copies_needed=want_latest)
     t = remote_tag(tag)
     if t != loc['main']:
         c.bad('files', f'tag {tag} is on {t and t[:9]}, not on {loc["main"][:9]}')
@@ -551,6 +604,20 @@ def check_published(loc, tag, c, want_latest, rel_id=None):
             c.ok(f'anonymous visitor: Latest and the newest by publication date is {tag}')
         else:
             c.bad('files', f'anonymous visitor: Latest {seen}, newest by publication date {newest}; expected {tag}')
+        # the front page's buttons: releases/latest/download/<fixed name> must lead to this release's copy
+        for name in loc['stable']:
+            url = f'https://github.com/{REPO}/releases/latest/download/{name}'
+            want = f'/{REPO}/releases/download/{tag}/{name}'
+            got = None
+            for i in range(5):
+                got = anon_redirect(url) or ''
+                if got.endswith(want):
+                    break
+                time.sleep(15)
+            if got.endswith(want):
+                c.ok(f'download button: {url} -> {tag}')
+            else:
+                c.bad('files', f'download button: {url} leads to {got or "no redirect"}, not to {want}')
     mf = have.get('update-manifest.json')
     if mf:
         h = hashlib.sha256(anon(mf['browser_download_url'], 'application/octet-stream')).hexdigest()
@@ -644,7 +711,7 @@ def main():
             return 1
         if not a.publish:
             say(f'ready: after the owner\'s "all ok", --publish --checked "..." makes {tag} a normal release and '
-                f'Latest (now {latest_tag()}): "{title}", the 3 files above, text = the run\'s release-notes.md, '
+                f'Latest (now {latest_tag()}): "{title}", the 3 files above and their 2 fixed-name copies, text = the run\'s release-notes.md, '
                 f'tag {"on GitHub" if loc["tag_exists"] else "set then"} on {loc["main"][:9]}'
                 + (', hold=0 candidate' if loc.get('hold0') else ''))
             return 0
@@ -663,7 +730,7 @@ def main():
     if c.items:
         say(f'PUBLISHED, but {len(c.items)} check(s) after it failed: look at the release page')
         return 2
-    say(f'done: {tag} is published for everyone - normal, Latest, the 3 files of run {loc["rid"]}')
+    say(f'done: {tag} is published for everyone - normal, Latest, the 3 files of run {loc["rid"]} and their 2 fixed-name copies')
     return 0
 
 

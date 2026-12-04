@@ -18,9 +18,9 @@ It is not made by the author of JugglucoNG. Do not report problems of this build
 
 <!-- download-links:start (on each release: the tag and the two file names below, the version line) -->
 <p align="center">
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27.apk"><img src="/mod/screenshots/download-phone.svg" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27.apk"><img src="/mod/screenshots/download-phone.png" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
   &nbsp;
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27-wear.apk"><img src="/mod/screenshots/download-watch.svg" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27-wear.apk"><img src="/mod/screenshots/download-watch.png" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
 </p>
 <p align="center"><sub>Version 1.3.3-27 of 2026-12-01, based on JugglucoNG 1.3.3-Alpha ·
 <a href="https://github.com/lbarmen/JugglucoNGmod/releases/tag/mod-1.3.3-27">Release notes</a> ·
