@@ -61,4 +61,7 @@
     <string name="mod_watch_health_allow">Разрешить доступ</string>
     <string name="mod_watch_health_send">Отправить сейчас</string>
     <string name="mod_watch_health_old_android">Для пульса и шагов нужен Android 11 или новее</string>
+    <string name="mod_watch_health_collect_on">Собирать пульс и шаги: вкл</string>
+    <string name="mod_watch_health_collect_off">Собирать пульс и шаги: выкл</string>
+    <string name="mod_watch_health_off_text">Сбор выключен: пульс, шаги и заряд часов на телефон не идут. Сахар, тревоги и циферблат работают как обычно.</string>
 </resources>

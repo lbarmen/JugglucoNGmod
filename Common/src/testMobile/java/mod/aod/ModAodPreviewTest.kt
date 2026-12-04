@@ -70,6 +70,8 @@ class ModAodPreviewTest {
         val range: Range,
         val stale: String? = null,
         val palette: ModAodPalette = ModAodStyle.ON_BLACK,
+        /** The pump's part of the small line (ModPumpIobLine), 03.12: with the reservoir. */
+        val pump: String? = null,
     )
 
     /** 3 h of one made-up reading a minute ending a minute before now, shaped by [shape] over 0..1 of the time. */
@@ -108,6 +110,10 @@ class ModAodPreviewTest {
             Case("6 mg/dL", mg, 0.65f, forecastFrom(mg.last(), 4f, 0.27f), mgdl),
             Case("7 lock screen over a light wallpaper", main, 0.65f, forecastFrom(main.last(), 0.22f, 0.015f), mmol,
                 palette = ModAodStyle.ON_LIGHT),
+            Case("8 the pump: active insulin and reservoir", main, 0.65f, forecastFrom(main.last(), 0.22f, 0.015f), mmol,
+                pump = "АИ 2,4 · Рез 85"),
+            Case("9 the pump's last reading 40 min ago", main, 0.65f, forecastFrom(main.last(), 0.22f, 0.015f), mmol,
+                pump = "АИ 2,4 · Рез 85 (16:40)"),
         )
     }
 
@@ -128,7 +134,7 @@ class ModAodPreviewTest {
             val before = case.readings.last { it.timeMs <= last.timeMs - 5 * min }
             // upstream's text for a change, as their DisplayDeltaSource gives it to the block
             val delta = tk.glucodata.GlucoseDelta.format(last.value - before.value, case.range.isMmol)
-            delta + " · " + ModAodBlock.readingTime(last.timeMs, zone, "HH:mm", ru)
+            ModAodBlock.subLine(delta, ModAodBlock.readingTime(last.timeMs, zone, "HH:mm", ru), case.pump)
         } else null
         val value = ModAodPainter.Value(valueText(case).takeIf { case.stale == null }, case.rate, sub, case.stale)
         val plot = ModAodPlot.plot(case.readings, now, case.range.low, case.range.high, case.range.isMmol, case.forecast)
@@ -229,7 +235,7 @@ class ModAodPreviewTest {
     fun theSmallLineShrinksIntoTheBlockAtALargeTextSize() {
         // the AOD text size at 300 % (their slider goes from 50 to 600 %) and the longest small line
         val numberSize = 22f * 2f * dm.density * 3f
-        val sub = "+0,9 · 17:01 · АИ 2,4 (16:40)"
+        val sub = "+0,9 · 17:01 · АИ 12,5 (16:40) · Рез 300 (16:20)"
         val wide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = numberSize * ModAodPainter.SUB_SHARE
             typeface = ModAodPainter.SUB_FACE

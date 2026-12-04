@@ -13,7 +13,10 @@ import tk.glucodata.Natives
 import tk.glucodata.NotificationHistorySource
 import tk.glucodata.glucosecomplication.ComplicationRenderer
 import tk.glucodata.mod.watch.ModBattery
+import tk.glucodata.mod.watch.ModWatchMessages
 import tk.glucodata.mod.watch.PhoneBatteryStore
+import tk.glucodata.mod.watch.PhoneForecastRule
+import tk.glucodata.mod.watch.PhoneForecastStore
 import tk.glucodata.mod.watch.PumpIobStore
 import tk.glucodata.ui.WearPrediction
 import tk.glucodata.ui.WearSensorSelection
@@ -35,14 +38,24 @@ import tk.glucodata.ui.WearSensorSelection
  * - batteries: [PhoneBatteryStore] (from `/mod/tick`) and [ModBattery] (this watch);
  * - the pump's active insulin: [PumpIobStore] (from `/mod/tick`, only the pump's number; never upstream's journal
  *   computation on the watch, `WearJournalIob`);
- * - forecast: upstream's `WearPrediction.forecast` of the lane, only with their "Prediction" setting on (as their
- *   chart screen on the watch, `ChartScreen`); the dim mode draws it as well (part 7l).
+ * - forecast: since build 32 the phone's own line ([PhoneForecastStore], `/mod/forecast` - the line of the phone's
+ *   always-on display) when it starts from the reading shown here ([PhoneForecastRule]); none while it is on its way
+ *   or the phone has the forecast off; without the phone's messages upstream's `WearPrediction.forecast` of the lane,
+ *   only with their "Prediction" setting on (as their chart screen on the watch, `ChartScreen`); the dim mode draws it
+ *   as well (part 7l).
  *
  * Every upstream call is guarded: a failure there leaves that part empty, never the face crashed.
  */
 internal object ModFaceSource : FaceSource {
 
-    override fun snapshot(context: Context, nowMs: Long, graphHours: Int): FaceSnapshot {
+    override fun snapshot(context: Context, nowMs: Long, graphHours: Int): FaceSnapshot =
+        snapshot(context, nowMs, graphHours, mayWait = true)
+
+    /**
+     * [snapshot]; [mayWait] false - the dim face's minute read (build 32, critic 32, M1): no waiting for the phone's
+     * line, the watch's own line of this reading instead.
+     */
+    fun snapshot(context: Context, nowMs: Long, graphHours: Int, mayWait: Boolean): FaceSnapshot {
         val hours = FaceGraph.sanitizeHours(graphHours)
         val isMmol = ComplicationRenderer.isMmol()
         val sensor = guard { WearSensorSelection.resolve() }
@@ -53,19 +66,29 @@ internal object ModFaceSource : FaceSource {
             .map { GlucosePoint(it.timestamp, FaceValues.laneValue(it.value, it.rawValue, viewMode), it.rawValue) }
         val history = lane.map { FacePoint(it.timestamp, it.value) }
         val graph = smoothed(context, lane, nowMs).map { FacePoint(it.timestamp, it.value) }
-        // the lane's own value is in `value`, so upstream projects the lane the user looks at
-        val forecast = if (guard { WearPrediction.isEnabled() } == true) {
-            guard { WearPrediction.forecast(lane, isMmol) }.orEmpty()
-                .filter { FaceValues.usable(it.value) }
-                .map { FacePoint(it.timestamp, it.value) }
-        } else emptyList()
         val limits = limits(isMmol)
+        val current = current(sensor, isMmol, nowMs, points, lane, limits)
+        // build 32: the phone's line when it starts from this reading; nothing while it is on its way; else our own
+        val pick = guard {
+            PhoneForecastRule.pick(PhoneForecastStore.latest(), nowMs, isMmol, newestReading(lane, current),
+                watchRaw = viewMode == 1 || viewMode == 3, mayWait = mayWait)
+        } ?: PhoneForecastRule.Pick(PhoneForecastRule.Use.OWN)
+        val forecast = when (pick.use) {
+            PhoneForecastRule.Use.PHONE -> pick.points.filter { FaceValues.usable(it.value) }.map { FacePoint(it.atMs, it.value) }
+            PhoneForecastRule.Use.OFF, PhoneForecastRule.Use.WAIT -> emptyList()
+            // the lane's own value is in `value`, so upstream projects the lane the user looks at
+            PhoneForecastRule.Use.OWN -> if (guard { WearPrediction.isEnabled() } == true) {
+                guard { WearPrediction.forecast(lane, isMmol) }.orEmpty()
+                    .filter { FaceValues.usable(it.value) }
+                    .map { FacePoint(it.timestamp, it.value) }
+            } else emptyList()
+        }
         return FaceSnapshot(
             nowMs = nowMs,
             isMmol = isMmol,
             hour24 = guard { Applic.hour24 } ?: true,
             graphHours = hours,
-            current = current(sensor, isMmol, nowMs, points, lane, limits),
+            current = current,
             history = history,
             graphPoints = graph,
             low = limits.low,
@@ -74,8 +97,24 @@ internal object ModFaceSource : FaceSource {
             watchBatteryPercent = guard { ModBattery.read(context)?.percent },
             forecast = forecast,
             pumpIob = guard { PumpIobStore.read(context) }?.let { FacePumpIob(it.tenths, it.valueAtMs) },
+            limits = limits,
+            forecastFrom = pick.use.name.lowercase(),
         )
     }
+
+    /**
+     * The watch's newest reading for [PhoneForecastRule.pick]: the newest usable point of the [lane] and the [current]
+     * shown reading, each with every value it has (the lane value; the shown number and its lane value) - empty
+     * without either.
+     */
+    internal fun newestReading(lane: List<GlucosePoint>, current: FaceReading?): List<ModWatchMessages.ForecastPoint> =
+        buildList {
+            newestIndex(lane)?.let { add(ModWatchMessages.ForecastPoint(lane[it].timestamp, lane[it].value)) }
+            current?.let { c ->
+                if (FaceValues.usable(c.value)) add(ModWatchMessages.ForecastPoint(c.timeMs, c.value))
+                if (FaceValues.usable(c.deltaValue)) add(ModWatchMessages.ForecastPoint(c.timeMs, c.deltaValue))
+            }
+        }
 
     /**
      * The live value, unless history already holds a newer reading (the live source lagging the sync): then the
@@ -87,7 +126,7 @@ internal object ModFaceSource : FaceSource {
         nowMs: Long,
         points: List<GlucosePoint>,
         lane: List<GlucosePoint>,
-        limits: Limits,
+        limits: FaceLimits,
     ): FaceReading? {
         val newest = newestIndex(lane)
         val live = guard { CurrentDisplaySource.resolveCurrent(FaceValues.SOURCE_MAX_AGE_MS, sensor) }
@@ -139,14 +178,11 @@ internal object ModFaceSource : FaceSource {
         } ?: points
     }
 
-    /** The four limits of upstream's traffic light in display units (`Natives`, `GlucoseRangeColors` defaults). */
-    data class Limits(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
-
     /**
      * The limits as the user set them, four native calls: read once per snapshot, off the main thread; the renderer
      * keeps them with the snapshot for the dots' colours (critic 7, N7).
      */
-    fun limits(isMmol: Boolean) = Limits(
+    fun limits(isMmol: Boolean) = FaceLimits(
         FaceValues.threshold(guard { Natives.targetlow() }, GlucoseRangeColors.defaultLow(isMmol)),
         FaceValues.threshold(guard { Natives.targethigh() }, GlucoseRangeColors.defaultHigh(isMmol)),
         FaceValues.threshold(guard { Natives.alarmverylow() }, GlucoseRangeColors.defaultVeryLow(isMmol)),
@@ -162,7 +198,7 @@ internal object ModFaceSource : FaceSource {
     fun trafficColor(value: Float, isMmol: Boolean): Int = trafficColor(value, isMmol, limits(isMmol))
 
     /** [trafficColor] by limits already read ([limits]): no native call, for every dot of every frame. */
-    fun trafficColor(value: Float, isMmol: Boolean, l: Limits): Int {
+    fun trafficColor(value: Float, isMmol: Boolean, l: FaceLimits): Int {
         return GlucoseValueTone.valueColorArgb(
             value = value,
             isDark = true,

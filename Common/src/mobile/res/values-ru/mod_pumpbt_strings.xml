@@ -19,7 +19,6 @@
     <string name="mod_pumpbt_key_error_wrong_type">Не тот тип базы ключей</string>
     <string name="mod_pumpbt_key_error_file">Файл не прочитан</string>
 
-    <string name="mod_pumpbt_section_pump">Помпа</string>
     <string name="mod_pumpbt_stage">Этап: %1$s</string>
     <string name="mod_pumpbt_stage_not_started">не начато</string>
     <string name="mod_pumpbt_stage_advertising">телефон ждёт сопряжения — сопрягите на помпе</string>
@@ -55,9 +54,8 @@
     <string name="mod_pumpbt_permanent_needs_bluetooth">В телефоне нет Bluetooth LE: постоянная работа невозможна.</string>
     <string name="mod_pumpbt_permanent_needs_bluetooth_on">Чтобы включить, включите Bluetooth (быстрые настройки вверху экрана).</string>
     <string name="mod_pumpbt_permanent_needs_advertising">Телефон не умеет рекламу Bluetooth LE, и помпа не сможет к нему подключиться: постоянная работа невозможна.</string>
-    <string name="mod_pumpbt_permanent_needs_key">Чтобы включить, нужна база ключей помпы: в разделе «Диагностика» нажмите «Скачать базу ключей» (нужен интернет) или загрузите её там из файла.</string>
+    <string name="mod_pumpbt_permanent_needs_key">Чтобы включить, нужна база ключей помпы: «Диагностика» → «База ключей помпы» → «Скачать базу ключей» (нужен интернет) или загрузите её там из файла.</string>
     <string name="mod_pumpbt_permanent_wait_pairing">Идёт сопряжение: дождитесь его конца или нажмите «Остановить», потом включайте.</string>
-    <string name="mod_pumpbt_permanent_on">Включена: телефон держит связь с помпой в фоне и пишет её болюсы, углеводы и базал в журнал.</string>
     <string name="mod_pumpbt_permanent_ask_title">Включить постоянную работу?</string>
     <string name="mod_pumpbt_permanent_ask_text">Приложение будет держать связь с помпой в фоне и писать её болюсы, углеводы и базал в журнал. MiniMed Mobile не должен быть подключён к помпе одновременно с этим. Приложение только читает помпу и ничего на ней не меняет. Это не медицинское изделие: дозы сверяйте на помпе.</string>
     <string name="mod_pumpbt_permanent_ask_confirm">Включить</string>
@@ -87,7 +85,6 @@
     <string name="mod_pumpbt_backfill_decline_text">Записи помпы до включения не попадут в журнал. Новые пишутся как обычно. В приложении это не отменить.</string>
     <string name="mod_pumpbt_grams">%1$s г</string>
 
-    <string name="mod_pumpbt_section_data">Данные помпы в журнале</string>
     <string name="mod_pumpbt_last_reading_none">Последнее чтение: ещё не было</string>
     <string name="mod_pumpbt_last_reading">Последнее чтение: %1$s</string>
     <string name="mod_pumpbt_last_reading_outcome">Последнее чтение: %1$s, %2$s</string>
@@ -124,7 +121,6 @@
     <string name="mod_pumpbt_percent">%1$d %%</string>
     <string name="mod_pumpbt_units_per_hour">%1$s ЕД/ч</string>
     <string name="mod_pumpbt_temp_basal_value">%1$s, осталось %2$d мин</string>
-    <string name="mod_pumpbt_none">нет</string>
     <string name="mod_pumpbt_not_read">—</string>
 
     <string name="mod_pumpbt_section_journal">Журнал</string>
@@ -142,7 +138,7 @@
     <string name="mod_pumpbt_cancel">Отмена</string>
 
     <!-- the pump window (part G2b) -->
-    <string name="mod_pumpbt_section_wizard">Подключение помпы</string>
+    <string name="mod_pumpbt_section_wizard">Настройка помпы</string>
     <string name="mod_pumpbt_wizard_warnings_title">Перед началом</string>
     <string name="mod_pumpbt_warn_family">Проверено на одной помпе этого семейства с одним телефоном; на других моделях и телефонах — только по сведениям других проектов (OpenMinimed), нами не проверено.</string>
     <string name="mod_pumpbt_warn_not_medical">Это не медицинское изделие, только просмотр: приложение читает помпу и ничего на ней не меняет. Решения о дозах принимайте по экрану помпы.</string>
@@ -172,11 +168,10 @@
     <string name="mod_pumpbt_warn_min">Меньше %1$d мин выбрать нельзя: помпа отдаёт данные примерно раз в 8 минут, и предупреждение приходило бы зря.</string>
     <string name="mod_pumpbt_no_pump_alerts">Тревоги самой помпы на телефон не приходят: помпа пищит сама.</string>
     <string name="mod_pumpbt_section_diagnostics">Диагностика</string>
-    <string name="mod_pumpbt_diagnostics_show">Показать</string>
-    <string name="mod_pumpbt_diagnostics_hide">Скрыть</string>
-    <string name="mod_pumpbt_diagnostics_hint">Связь, база ключей, журнал — для разбора сбоев</string>
 
     <string name="mod_pumpbt_iob_old">старше 30 мин (%1$s) — смотрите на помпе</string>
+    <!-- режим «по инсулину из приложения»: число журнала под числом самой помпы (02.12) -->
+    <string name="mod_pumpbt_iob_app">По приложению</string>
     <string name="mod_pumpbt_download_key">Скачать базу ключей</string>
 
     <string name="mod_pumpbt_front_title">Выключите и включите Bluetooth сейчас</string>
@@ -189,9 +184,6 @@
     <string name="mod_pumpbt_bond_lost_held">Сопряжение стёр сам телефон: помпа зависла на Bluetooth-службе другого приложения. Сначала выключите и включите Bluetooth и только потом нажимайте «Сопрячь заново» — иначе сопряжение сорвётся так же.</string>
     <string name="mod_pumpbt_foreign_app_hint">Установлен OMRON connect: его Bluetooth-сервер может мешать помпе. Если он ещё не в списке «Приложения в глубоком сне» в настройках батареи, добавьте его туда.</string>
 
-    <!-- the pump window, variant A of 29.11: the wizard card, the pump card -->
-    <string name="mod_pumpbt_wizard_step">Шаг %1$d из %2$d</string>
-    <string name="mod_pumpbt_warn_family_title">Для помп MiniMed 740G, 770G, 780G</string>
     <string name="mod_pumpbt_warn_not_medical_title">Только просмотр</string>
     <string name="mod_pumpbt_warn_unpair_minimed_title">MiniMed Mobile придётся отвязать</string>
     <string name="mod_pumpbt_warn_not_checked_title">Что не проверено</string>
@@ -202,12 +194,9 @@
     <string name="mod_pumpbt_menu_pair">Подсоединить устройство</string>
     <string name="mod_pumpbt_step_open_on_pump">На помпе откройте:</string>
     <string name="mod_pumpbt_step_unpair_there">Отвяжите там MiniMed Mobile (датчик не трогайте).</string>
-    <string name="mod_pumpbt_step_press_start">Нажмите «Начать сопряжение» ниже. Затем на помпе в том же меню ниже выберите:</string>
-    <string name="mod_pumpbt_step_pick">и выберите:</string>
+    <string name="mod_pumpbt_step_press_start">Нажмите «Начать сопряжение» ниже. Затем на помпе в меню «Управление устройствами» выберите:</string>
     <string name="mod_pumpbt_pair_wait_hint">Обычно до минуты — не останавливайте раньше</string>
-    <string name="mod_pumpbt_read_ago">Прочитана %1$s</string>
     <string name="mod_pumpbt_chip_connected">На связи</string>
-    <string name="mod_pumpbt_chip_waiting">Ждём · %1$d мин</string>
     <string name="mod_pumpbt_chip_bluetooth_off">Bluetooth выключен</string>
     <string name="mod_pumpbt_chip_paused">Пауза</string>
     <string name="mod_pumpbt_chip_pairing">Сопряжение</string>
@@ -215,9 +204,38 @@
     <string name="mod_pumpbt_chip_off">Не запущена</string>
     <string name="mod_pumpbt_unit_units">ЕД</string>
     <string name="mod_pumpbt_unit_units_per_hour">ЕД/ч</string>
-    <string name="mod_pumpbt_section_probe">Проба связи</string>
-    <string name="mod_pumpbt_probe_hint">Для поиска причины, почему телефон забывает помпу. После каждого подключения приложение само просит помпу не рвать связь без сигнала до 20 с вместо 3 с (откажет — до 10 с), чтобы было меньше повторных подключений: каждое из них — риск, что телефон сотрёт сопряжение. Настоящий обрыв приложение замечает до 20 с позже. Ответы помпы — в журнале. Выключатель ниже по умолчанию выключен; проба отправляет помпе только просьбы о радиосвязи — ни доз, ни настроек помпы она не меняет.</string>
-    <string name="mod_pumpbt_probe_early">Уровень сигнала, пока помпа проверяет телефон</string>
-    <string name="mod_pumpbt_probe_early_hint">Пока помпа перебирает службы телефона (около 20 с): уровень сигнала раз в 3 с и одна просьба обмениваться данными чаще.</string>
     <string name="mod_pumpbt_bond_lost_slow">Сопряжение стёр сам телефон: помпа не успела проверить телефон за 30 секунд. Похоже на слабый сигнал или медленную проверку; службы других приложений ей не мешали (по нашей проверке).</string>
+    <!-- the window of 02.12 in upstream's style: the setup screen (wizard), the pump card, the groups, the link journal page -->
+    <string name="mod_pumpbt_wiz_warnings_sub">MiniMed 740G, 770G, 780G по Bluetooth</string>
+    <string name="mod_pumpbt_warn_family_short_title">Проверено на одной помпе</string>
+    <string name="mod_pumpbt_warn_family_short">Другие модели — по отчётам других проектов</string>
+    <string name="mod_pumpbt_warn_not_medical_short">Ничего на помпе не меняет</string>
+    <string name="mod_pumpbt_warn_unpair_minimed_short">CareLink перестанет получать данные</string>
+    <string name="mod_pumpbt_warn_not_checked_short">SmartGuard и заправка резервуара</string>
+    <string name="mod_pumpbt_warn_go_back_short">Если передумаете</string>
+    <string name="mod_pumpbt_wiz_start_sub">Отвяжите MiniMed Mobile и выберите этот телефон на помпе</string>
+    <string name="mod_pumpbt_wiz_howto_title">Как сопрячь</string>
+    <string name="mod_pumpbt_wiz_pick_label">Выберите на помпе</string>
+    <string name="mod_pumpbt_wiz_phone_sub">Без этого помпа не сможет подключиться к телефону</string>
+    <string name="mod_pumpbt_wiz_key_sub">Нужна один раз — для шифрования связи с помпой</string>
+    <string name="mod_pumpbt_wiz_pairing_sub">Делайте шаги на помпе — телефон ждёт сам</string>
+    <string name="mod_pumpbt_wiz_paired_sub">Включите постоянную работу — тогда телефон будет держать связь с помпой в фоне</string>
+    <string name="mod_pumpbt_done">Готово</string>
+    <string name="mod_pumpbt_permanent_short">Связь с помпой в фоне, записи — в журнал</string>
+    <string name="mod_pumpbt_permanent_off_short">Выключена: телефон не держит связь с помпой</string>
+    <string name="mod_pumpbt_device_name">Помпа MiniMed</string>
+    <string name="mod_pumpbt_status_waiting">Ждём помпу · %1$d мин</string>
+    <string name="mod_pumpbt_link_shown">Связь по Bluetooth</string>
+    <string name="mod_pumpbt_row_read">Прочитана</string>
+    <string name="mod_pumpbt_read_now">Прочитать</string>
+    <string name="mod_pumpbt_pair_again_ask">Телефон перестанет читать помпу, пока она не сопряжётся заново. Это нужно, только если телефон потерял помпу. Сопрячь заново?</string>
+    <string name="mod_pumpbt_section_pump_data">Данные помпы</string>
+    <string name="mod_pumpbt_section_warnings">Предупреждения</string>
+    <string name="mod_pumpbt_no_data_row">Нет данных помпы</string>
+    <string name="mod_pumpbt_no_data_after">Уведомление через %1$d мин</string>
+    <string name="mod_pumpbt_journal_page">Журнал связи</string>
+    <string name="mod_pumpbt_journal_page_none">Связь пока не пропадала</string>
+    <string name="mod_pumpbt_key_short_loaded">Загружена</string>
+    <string name="mod_pumpbt_key_short_none">Не загружена</string>
+    <string name="mod_pumpbt_status">Статус</string>
 </resources>

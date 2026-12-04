@@ -43,6 +43,8 @@ class ModWatchStarter : ContentProvider() {
                 WatchAlertSettings.watchChanges(app)
                 // watch face: the pump's active insulin goes to the watch soon after it changed
                 PumpIobPhone.start(app)
+                // build 32: the phone's forecast and active insulin to the watch face on every new reading
+                PhoneForecast.start(app)
             }
         } catch (_: Throwable) {
             // our code must not take upstream's app down

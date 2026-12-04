@@ -82,4 +82,8 @@
     <string name="mod_watch_health_allow">Allow access</string>
     <string name="mod_watch_health_send">Send now</string>
     <string name="mod_watch_health_old_android">Heart rate and steps need Android 11 or newer</string>
+    <!-- Build 31: the switch of heart rate and steps collection (off by default) and what "off" means -->
+    <string name="mod_watch_health_collect_on">Collect heart rate and steps: on</string>
+    <string name="mod_watch_health_collect_off">Collect heart rate and steps: off</string>
+    <string name="mod_watch_health_off_text">Collection is off: heart rate, steps and the watch battery do not go to the phone. Glucose, alarms and the watch face work as usual.</string>
 </resources>

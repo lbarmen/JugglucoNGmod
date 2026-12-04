@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JugglucoNGmod, active insulin computed by the phone: Russian strings of its rows in the pump window. -->
+<resources>
+    <string name="mod_iob_mode">Активный инсулин</string>
+    <string name="mod_iob_mode_pump">Как на помпе</string>
+    <string name="mod_iob_mode_app">По инсулину из приложения</string>
+    <string name="mod_iob_mode_pump_hint">Число помпы, а между чтениями — по кривой помпы со временем активного инсулина, как на помпе.</string>
+    <string name="mod_iob_mode_app_hint">Расчёт журнала по типу инсулина, выбранному выше. Число может заметно отличаться от экрана помпы.</string>
+    <string name="mod_iob_app_journal_off">Журнал приложения выключен — в этом режиме числа нет.</string>
+    <string name="mod_iob_hint">Уколы ручкой из журнала добавляются в обоих случаях. Без связи с помпой: до 30 мин — просто число, до 5 ч — со временем последнего чтения, дальше не показывается.</string>
+    <string name="mod_iob_dia_title">Время активного инсулина</string>
+    <string name="mod_iob_dia_value">%1$s — должно совпадать с помпой</string>
+    <string name="mod_iob_dia_looks_like">По числам помпы похоже на %1$s — сверьте с помпой.</string>
+    <string name="mod_iob_dia_check_failed">Расчёт не совпадает с помпой — показано число помпы как есть. Проверьте время активного инсулина.</string>
+    <string name="mod_iob_dia_range">От 2:00 до 8:00, шаг 15 мин — как на помпе</string>
+    <string name="mod_iob_dia_where">Поставьте то же время, что на помпе. На MiniMed 740G: Настройки → Настройки инсулина → Настройки Bolus Wizard → Время активного инсулина.</string>
+    <string name="mod_iob_dia_check_hint">Телефон сверяет свой расчёт с числами помпы. Если три раза подряд расчёт за 30–60 минут расходится с помпой больше чем на 0,2 ЕД, показывается число помпы как есть, а здесь — подсказка проверить время.</string>
+    <string name="mod_iob_dia_less">На 15 мин меньше</string>
+    <string name="mod_iob_dia_more">На 15 мин больше</string>
+    <string name="mod_iob_save">Сохранить</string>
+    <string name="mod_iob_cancel">Отмена</string>
+</resources>

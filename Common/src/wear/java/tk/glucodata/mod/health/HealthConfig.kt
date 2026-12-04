@@ -4,7 +4,8 @@ package tk.glucodata.mod.health
  * JugglucoNGmod, watch block (part 4): the numbers of heart rate and steps collection on the watch. Heart rate goes as
  * 1-minute means (Watch 7i, the owner's decision of 19.11.2026; before it 5-minute means, as Glucove ran them). A
  * delivery of Health Services sends by itself when no batch went for [SEND_AFTER_DATA_GAP_MS]; the phone's
- * `/mod/tick` (every 5 minutes) stays as the fallback and the retry.
+ * `/mod/tick` (every 5 minutes) stays as the fallback and the retry, never asking for an early delivery (build 31).
+ * Collection itself is off by default since build 31 ([HealthCollect]).
  */
 object HealthConfig {
     /** Heart rate goes as one mean per window of this length (aligned to the clock: :00, :01, :02 ...). */
@@ -27,11 +28,11 @@ object HealthConfig {
     const val FLUSH_WAIT_MS = 1_500L
 
     /**
-     * A delivery sends a batch by itself only when the last send or attempt is at least this old (at most one send a
-     * minute; a delivery comes every 1.5-3.5 minutes). It runs on [HealthCore.executor] in the delivery's wake-up, no
-     * WorkManager task (no expedited quota is used).
+     * A batch goes only when the last send or attempt is at least this old: after a delivery (every 1.5-3.5 minutes,
+     * on [HealthCore.executor] in the delivery's wake-up, no WorkManager task) and on a tick. Build 31 (battery item 2
+     * of 03.12.2026): 30 minutes, was 1 - heart rate and steps are only kept on the phone, a delay costs nothing.
      */
-    const val SEND_AFTER_DATA_GAP_MS = 60_000L
+    const val SEND_AFTER_DATA_GAP_MS = 30 * 60_000L
 
     /** The status line goes at least this often (and at once when its permanent part changes). */
     const val STATUS_PERIOD_MS = 30 * 60_000L
@@ -44,4 +45,12 @@ object HealthConfig {
 
     /** One hand-over sends files for at most this long; the rest goes next time (a long-away phone, many files). */
     const val SEND_BUDGET_MS = 20_000L
+
+    /**
+     * The freeze's one last send ([HealthCollect.freeze], build 32 - critic of build 31, item 2): files are started for
+     * this long, so the whole queue goes, not the first 20 seconds of it - after the freeze nothing goes until
+     * collection is on again. Inside the 90 s the tick's task waits for it (`HealthHandOverWorker.WAIT_MS`); a file
+     * started late still finishes, one that is left goes the day collection is on again.
+     */
+    const val FREEZE_SEND_BUDGET_MS = 60_000L
 }

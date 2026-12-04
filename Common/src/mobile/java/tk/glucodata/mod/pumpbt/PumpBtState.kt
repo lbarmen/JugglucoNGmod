@@ -606,22 +606,55 @@ internal object PumpBtWindow {
     fun foreignAppHint(source: PumpBtSourceState): Boolean = source.foreignApps.isNotEmpty()
 
     /**
-     * The pump card, permanent operation, the cards under them and the settings: once paired, or with the source on
-     * (window variant A, 29.11: a newcomer sees only the wizard and the folded diagnostics).
+     * The setup screen ("Setting up the pump", window of 02.12 in upstream's wizard style) instead of the pump window:
+     * every wizard step but PAIRED; PAIRED (paired, the source off) only until the window was shown ([windowSeen]:
+     * "Done" of the setup screen, permanent operation turned off in the window, or the source was on). A newcomer sees
+     * only the setup screen.
      */
-    fun stateShown(step: PumpBtWizardStep): Boolean = step == PumpBtWizardStep.NONE || step == PumpBtWizardStep.PAIRED
+    fun setupScreen(step: PumpBtWizardStep, windowSeen: Boolean): Boolean = when (step) {
+        PumpBtWizardStep.NONE -> false
+        PumpBtWizardStep.PAIRED -> !windowSeen
+        else -> true
+    }
 
-    /** The wizard's "Step N of 4": before you start, the phone, the pairing, paired. */
-    const val WIZARD_STEPS = 4
+    /**
+     * [setupScreen]'s mark after the wizard went to [step]: the source on - the window was shown; PAIRED keeps the mark;
+     * any other step (a new pairing, the warnings, the phone) clears it, so that a pairing ends on "The pump is paired".
+     */
+    fun windowSeenAfter(step: PumpBtWizardStep, seen: Boolean): Boolean = when (step) {
+        PumpBtWizardStep.NONE -> true
+        PumpBtWizardStep.PAIRED -> seen
+        else -> false
+    }
 
-    /** N in "Step N of 4": the start, the key database and the pairing are one step, the pairing; 0 - no wizard. */
+    /** A pairing started this recently ends on "The pump is paired" when the window is opened again. */
+    const val RECENT_PAIRING_MS = 15L * 60_000L
+
+    /**
+     * [setupScreen]'s mark when the window opens: seen (PAIRED shows the window) unless this process started a pairing
+     * in the last [RECENT_PAIRING_MS] ([PumpBtUiState.pairingStartedAtMs]) - then "The pump is paired" with "Done" comes
+     * first. Someone who turned permanent operation off does not meet "The pump is paired" at every opening (critics
+     * 02.12).
+     */
+    fun windowSeenAtOpen(pairingStartedAtMs: Long?, nowMs: Long): Boolean =
+        pairingStartedAtMs == null || nowMs - pairingStartedAtMs !in 0..RECENT_PAIRING_MS
+
+    /** The setup screen's three steps (its wavy bar): before you start, the pairing, paired. */
+    const val WIZARD_STEPS = 3
+
+    /** The step on the wavy bar: the phone, the start, the key database and the pairing are one step; 0 - no wizard. */
     fun wizardStepNumber(step: PumpBtWizardStep): Int = when (step) {
         PumpBtWizardStep.WARNINGS -> 1
-        PumpBtWizardStep.PHONE -> 2
-        PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING -> 3
+        PumpBtWizardStep.PHONE, PumpBtWizardStep.START, PumpBtWizardStep.KEY, PumpBtWizardStep.PAIRING -> 2
         PumpBtWizardStep.PAIRED -> WIZARD_STEPS
         PumpBtWizardStep.NONE -> 0
     }
+
+    /**
+     * "Pair again" of the pump card asks first while the link works (the source on, the bond there): it would stop the
+     * readings until the pump pairs again. A lost bond or a source that is off - no question.
+     */
+    fun pairAgainAsks(source: PumpBtSourceState): Boolean = source.enabled && !source.bondLost
 
     /** The pump card's numbers are faded while the pump is not connected: they are from the last reading. */
     fun valuesFaded(status: PumpBtLinkStatus): Boolean = status != PumpBtLinkStatus.CONNECTED

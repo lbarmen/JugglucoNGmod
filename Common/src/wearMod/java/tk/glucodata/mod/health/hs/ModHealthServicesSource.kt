@@ -6,6 +6,7 @@ import androidx.health.services.client.HealthServices
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.PassiveListenerConfig
 import java.util.concurrent.TimeUnit
+import tk.glucodata.mod.health.HealthCollect
 import tk.glucodata.mod.health.HealthCore
 import tk.glucodata.mod.health.HealthPermissions
 import tk.glucodata.mod.health.HealthSource
@@ -31,6 +32,8 @@ object ModHealthServicesSource : HealthSource {
 
     override fun flush(context: Context): Boolean {
         if (!HealthSubscription.supported(Build.VERSION.SDK_INT)) return false
+        // build 31: collection off - nothing to ask for
+        if (!HealthCollect.isOn(context)) return false
         if (HealthCore.get(context).state.registeredTypes.isEmpty()) return false
         HealthServices.getClient(context).passiveMonitoringClient.flushAsync().get(CALL_TIMEOUT_S, TimeUnit.SECONDS)
         return true
@@ -38,6 +41,8 @@ object ModHealthServicesSource : HealthSource {
 
     override fun maintain(context: Context, nowMs: Long) {
         if (!HealthSubscription.supported(Build.VERSION.SDK_INT)) return
+        // build 31: collection off - never subscribe again (the freeze dropped it, HealthCollect)
+        if (!HealthCollect.isOn(context)) return
         val state = HealthCore.get(context).state
         val reason = HealthSubscription.registerReason(
             nowMs = nowMs,
@@ -54,6 +59,11 @@ object ModHealthServicesSource : HealthSource {
 
     override fun register(context: Context, reason: String): Boolean = synchronized(registerLock) {
         if (!HealthSubscription.supported(Build.VERSION.SDK_INT)) return@synchronized false
+        // build 31: collection off - no subscription, whoever asks (the page, a restart, the retry task, a tick)
+        if (!HealthCollect.isOn(context)) {
+            ModWatchLog.i("health register skipped reason=$reason: collection off")
+            return@synchronized false
+        }
         val core = HealthCore.get(context)
         val state = core.state
         val perms = HealthPermissions.read(context)
@@ -100,6 +110,23 @@ object ModHealthServicesSource : HealthSource {
         } catch (t: Throwable) {
             HealthSubscription.noteAttempt(state, t.javaClass.simpleName)
             ModWatchLog.w("health register failed reason=$reason: ${t.javaClass.simpleName}")
+            false
+        }
+    }
+
+    override fun unsubscribe(context: Context, reason: String): Boolean = synchronized(registerLock) {
+        if (!HealthSubscription.supported(Build.VERSION.SDK_INT)) return@synchronized true
+        // switched on meanwhile (a queued drop after the page's "on", critic of build 31, L2): keep the subscription
+        if (HealthCollect.isOn(context)) return@synchronized true
+        val state = HealthCore.get(context).state
+        try {
+            HealthServices.getClient(context).passiveMonitoringClient.clearPassiveListenerServiceAsync()
+                .get(CALL_TIMEOUT_S, TimeUnit.SECONDS)
+            state.registeredTypes = ""
+            ModWatchLog.i("health unsubscribed reason=$reason")
+            true
+        } catch (t: Throwable) {
+            ModWatchLog.w("health unsubscribe failed reason=$reason: ${t.javaClass.simpleName}")
             false
         }
     }

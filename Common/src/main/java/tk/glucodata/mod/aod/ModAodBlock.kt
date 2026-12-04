@@ -210,14 +210,20 @@ object ModAodBlock {
     internal fun numberText(valueText: String): String? =
         valueText.substringBefore(" · ").trim().takeIf { it.isNotEmpty() }
 
-    /** "+0,2 · 17:01 · IOB 2,4": the change, the reading's time and the pump's active insulin; any may be missing. */
+    /**
+     * "+0,2 · 17:01 · IOB 2,4 · Res 85": the change, the reading's time and the pump's line (active insulin and
+     * reservoir, `ModPumpIobLine`); any may be missing.
+     */
     internal fun subLine(delta: String, time: String, iob: String? = null): String? =
         listOf(delta, time, iob.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotEmpty() }
 
     internal data class Range(val low: Float, val high: Float, val veryLow: Float, val veryHigh: Float)
 
-    /** The user's limits as their chart reads them (display units), their defaults where unset (as our widget). */
-    private fun range(isMmol: Boolean): Range {
+    /**
+     * The user's limits as their chart reads them (display units), their defaults where unset (as our widget). Also
+     * the limits of the forecast the phone sends the watch (build 32, `PhoneForecast`): the same line as here.
+     */
+    internal fun range(isMmol: Boolean): Range {
         val d = Range(
             GlucoseRangeColors.defaultLow(isMmol), GlucoseRangeColors.defaultHigh(isMmol),
             GlucoseRangeColors.defaultVeryLow(isMmol), GlucoseRangeColors.defaultVeryHigh(isMmol),

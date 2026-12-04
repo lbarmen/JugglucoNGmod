@@ -146,10 +146,13 @@ object ModWidgetRenderer {
             }
             val colX = x + valueSize * 0.22f
             val avail = w - padX - colX
-            // the pump's line whole or not at all: a cut "IOB 2,4 (16:…" or "IOB 1…" would be a wrong dose
+            // the pump's line whole or not at all: a cut "IOB 2,4 (16:…" or "IOB 1…" would be a wrong dose; too wide
+            // with the reservoir - the active insulin alone, whole (03.12)
             iobLine?.let { line ->
                 if (sp.measureText(line) > avail) {
-                    iobLine = null
+                    iobLine = frame.iobShortText?.takeIf { it.isNotBlank() && sp.measureText(it) <= avail }
+                }
+                if (iobLine == null) {
                     smallSize = smallSizeFor(listOfNotNull(frame.deltaText, frame.statusText).size)
                     sp = smallPaint(smallSize)
                     smallLine = lineHeight(sp)

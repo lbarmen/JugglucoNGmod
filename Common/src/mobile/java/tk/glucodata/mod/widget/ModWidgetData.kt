@@ -69,6 +69,7 @@ object ModWidgetData {
             // As upstream's widget: their one deadline alarm redraws every surface when this number expires.
             tk.glucodata.GlucoseUpdateBroadcaster.armFreshnessDeadline(dataState.latestTimestampMillis)
         }
+        val now = System.currentTimeMillis()
         return ModWidgetInput(
             sensorPresent = dataState.sensorPresent,
             valueText = resolved?.primaryStr?.takeIf { it.isNotBlank() && it != "--" },
@@ -78,7 +79,8 @@ object ModWidgetData {
             points = points,
             range = range,
             deltaPoints = deltaPoints,
-            iobText = ModPumpIobLine.current(context, System.currentTimeMillis()),
+            iobText = ModPumpIobLine.current(context, now),
+            iobShortText = ModPumpIobLine.current(context, now, reservoir = false),
         )
     }
 

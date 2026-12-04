@@ -16,6 +16,8 @@ data class TempBasal(val rate: Double?, val percent: Int?, val minutesLeft: Int?
  * stopped). [basalKnown] - the basal was read; false - nothing is known about the basal: a gap, not a stop and not the
  * end of a temporary basal (critic 4c, C4: the basal writer goes by this flag, not by `basalRate == null`).
  * [suspended] - delivery stopped; null - unknown. No reservoir percentage: the pump does not give it over Bluetooth.
+ * [reservoirAttached] - the pump says a reservoir is in (false - taken out: its number is not shown on the always-on
+ * line and the widget, `ModReservoir`); null - unknown. Not kept in `pump.json` (only the live snapshot needs it).
  */
 data class PumpNow(
     val dataAtMs: Long,
@@ -27,6 +29,7 @@ data class PumpNow(
     val tempBasal: TempBasal? = null,
     val suspended: Boolean? = null,
     val basalKnown: Boolean = basalRate != null || tempBasal != null,
+    val reservoirAttached: Boolean? = null,
 ) {
     /** For [CareLinkStateStore]: numbers only, no personal data. */
     fun toJson(): JSONObject = JSONObject().apply {
@@ -98,6 +101,7 @@ object CareLinkPumpNow {
             iobUnits = if (iobNew) new.iobUnits else prev.iobUnits,
             iobAtMs = if (iobNew) new.iobAtMs else prev.iobAtMs,
             reservoirUnits = new.reservoirUnits ?: prev.reservoirUnits,
+            reservoirAttached = new.reservoirAttached ?: prev.reservoirAttached,
             batteryPercent = new.batteryPercent ?: prev.batteryPercent,
             basalRate = new.basalRate ?: prev.basalRate,
             // without the basal object - the last temporary basal; with it - what came (null - none)

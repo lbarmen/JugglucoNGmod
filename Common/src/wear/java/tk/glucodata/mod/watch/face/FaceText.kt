@@ -70,9 +70,15 @@ object FaceText {
         return listOf(day, date.dayOfMonth.toString(), month).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
+    /** "Wed" / "Ср": the short weekday from [labels], drawn under the date (the owner's word 03.12); empty - none. */
+    fun weekday(epochMs: Long, zone: ZoneId, labels: FaceLabels): String {
+        val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        return labels.days.getOrNull(date.dayOfWeek.value - 1).orEmpty()
+    }
+
     /**
      * "18 Nov" / "18 ноя": the day of the month and the short month, from [labels] (part 7e, the face's bottom row;
-     * the weekday is left out). The painter splits it at the space.
+     * the weekday has its own smaller row under it since 03.12, [weekday]). The painter splits it at the space.
      */
     fun dayAndMonth(epochMs: Long, zone: ZoneId, labels: FaceLabels): String {
         val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()

@@ -16,6 +16,7 @@ import kotlin.math.sqrt
  *   3.9 - - - - - - - - - - - - - -
  *          18      19      20        hour labels under the hour lines
  *        [▯] 49   18 ноя   [⌚] 81    batteries as icons, the day and month, above the round edge
+ *                  Ср                the weekday, smaller, under the date (03.12)
  * ```
  * Every share is of the screen's diameter (the smaller side, centred); a row is as wide as the circle allows at its
  * edge farther from the centre, less a margin, so nothing reaches the round edge on any size. Part 7c (the owner's
@@ -39,9 +40,12 @@ object FaceLayout {
     /** The batteries and the date (at the bottom since part 7c; taller for larger icons and numbers, 7e). */
     const val STATUS_TOP = 0.856f
     const val STATUS_BOTTOM = 0.912f
-    /** The "TEST" mark of a local trial build (part 3b), under the status row. */
-    private const val MARK_TOP = 0.918f
-    private const val MARK_BOTTOM = 0.954f
+    /**
+     * The weekday under the date (the owner's word 03.12; the band of part 3b's "TEST" mark, which a local trial build
+     * now draws right of the weekday).
+     */
+    private const val WEEKDAY_TOP = 0.916f
+    private const val WEEKDAY_BOTTOM = 0.958f
 
     /** Text sizes, shares of the diameter. */
     const val TIME_TEXT = 0.11f
@@ -73,6 +77,8 @@ object FaceLayout {
     private const val GRAPH_LABEL_TEXT = 0.038f
     private const val HOURS_TEXT = 0.035f
     private const val MARK_TEXT = 0.035f
+    /** The weekday, smaller than the date's [STATUS_TEXT] (03.12: ~18 px on 450 against 25). */
+    private const val WEEKDAY_TEXT = 0.04f
 
     /** The tap area of the value reaches this share of the value row's height above and below it. */
     private const val TAP_SLACK = 0.05f
@@ -135,7 +141,9 @@ object FaceLayout {
         val hours: Row,
         /** The battery icons with their numbers and, between them, the day and month (7a; the bottom 7c; 7e). */
         val status: Row,
-        val mark: Row,
+        /** The weekday under the date, centred (03.12); a trial build's "TEST" mark right of it, at [markSize]. */
+        val weekday: Row,
+        val markSize: Float,
     ) {
         /** A battery icon's height in pixels (part 7e). */
         val statusIcon: Float get() = STATUS_ICON * radius * 2f
@@ -158,7 +166,7 @@ object FaceLayout {
             }
 
         /** The drawn rows, top to bottom. */
-        val rows: List<Row> get() = listOf(time, value, graph, hours, status, mark)
+        val rows: List<Row> get() = listOf(time, value, graph, hours, status, weekday)
     }
 
     /** A thin hour line of the graph at [x] (pixels) and its [label]. */
@@ -200,7 +208,8 @@ object FaceLayout {
             graphLabelSize = GRAPH_LABEL_TEXT * size,
             hours = row(HOURS_TOP, HOURS_BOTTOM, HOURS_TEXT),
             status = row(STATUS_TOP, STATUS_BOTTOM, STATUS_TEXT, STATUS_MARGIN),
-            mark = row(MARK_TOP, MARK_BOTTOM, MARK_TEXT),
+            weekday = row(WEEKDAY_TOP, WEEKDAY_BOTTOM, WEEKDAY_TEXT),
+            markSize = MARK_TEXT * size,
         )
     }
 

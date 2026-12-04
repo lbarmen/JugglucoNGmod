@@ -41,6 +41,7 @@ import tk.glucodata.mod.carelink.PumpNow
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.IntakeSource
 import tk.glucodata.mod.carelink.PumpSourceSwitch
+import tk.glucodata.mod.iob.ModIob
 import tk.glucodata.mod.pumpbt.ble.PumpBtAdapterName
 import tk.glucodata.mod.pumpbt.ble.PumpLink
 import tk.glucodata.mod.pumpbt.ble.PumpLinkHealth
@@ -111,8 +112,6 @@ internal data class PumpBtSourceState(
     val memoryLoadFailed: Boolean = false,
     /** Installed apps whose GATT server held the pump ([PumpLinkRules.KNOWN_HOLDERS], build 17). */
     val foreignApps: List<String> = emptyList(),
-    /** The link probe's switch in the diagnostics (builds 24-26): the early client, off by default. */
-    val probeEarlyClient: Boolean = false,
 )
 
 /**
@@ -260,7 +259,7 @@ internal object PumpBtSource {
         _state.update {
             it.copy(
                 enabled = PumpSourceSwitch.bluetoothOn(c), sensorBluetooth = sensorBluetooth(), verbose = s.verbose,
-                journalHasDetail = s.journalHasDetail, probeEarlyClient = s.probeEarlyClient,
+                journalHasDetail = s.journalHasDetail,
             )
         }
         watchBonds(c)
@@ -442,15 +441,6 @@ internal object PumpBtSource {
         _state.update { it.copy(verbose = on, journalHasDetail = s.journalHasDetail) }
     }
 
-    /** The link probe's switch (builds 24-26): the early client, off by default; the link reads it when it needs it. */
-    fun setProbeEarlyClient(context: Context, on: Boolean) {
-        val c = attach(context)
-        val s = store(c)
-        s.probeEarlyClient = on
-        journal("probe switch early client: " + if (on) "on" else "off")
-        _state.update { it.copy(probeEarlyClient = on) }
-    }
-
     /** The link journal file was emptied: no detailed lines in it any more (unless the detailed journal is on). */
     fun journalCleared(context: Context) {
         val c = attach(context)
@@ -505,6 +495,8 @@ internal object PumpBtSource {
         if (!saveLocked(c, applied.memory)) return
 
         val events = PumpEvents.build(applied.memory.records, applied.memory.reference, applied.memory.contiguousTo)
+        // the phone's own active insulin counts the pump's boluses before this cycle's number reaches it (02.12)
+        ModIob.onPumpEvents(c, events.events, zone)
         logRecords(events, taken)
         val rows = try {
             PumpBtBridge.journalRows(c, applied.memory, events, zone)
@@ -1141,6 +1133,7 @@ internal object PumpBtSource {
 
     /** Back to the start (tests): the memory is read from its file again, as after the death of the process. */
     internal fun resetForTest() {
+        ModIob.resetForTest()
         val l = link
         main.post { l?.stop() }
         link = null

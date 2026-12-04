@@ -34,6 +34,9 @@ class FaceTextTest {
         // the face's bottom row (part 7e): day and short month, no weekday
         assertEquals("17 Nov", FaceText.dayAndMonth(tuesday, zone, labels))
         assertEquals("4 May", FaceText.dayAndMonth(earlyMorning, zone, labels))
+        // the weekday under it (03.12)
+        assertEquals("Tue", FaceText.weekday(tuesday, zone, labels))
+        assertEquals("Mon", FaceText.weekday(earlyMorning, zone, labels))
         assertEquals("64%", FaceText.battery(64, labels))
         assertEquals("2 min", FaceText.age(2, labels))
     }
@@ -46,6 +49,8 @@ class FaceTextTest {
         assertEquals("Пн 4 мая", FaceText.date(earlyMorning, zone, labels))
         assertEquals("17 ноя", FaceText.dayAndMonth(tuesday, zone, labels))
         assertEquals("4 мая", FaceText.dayAndMonth(earlyMorning, zone, labels))
+        assertEquals("Вт", FaceText.weekday(tuesday, zone, labels))
+        assertEquals("Пн", FaceText.weekday(earlyMorning, zone, labels))
         assertEquals("64 %", FaceText.battery(64, labels))
         assertEquals("2 мин", FaceText.age(2, labels))
     }

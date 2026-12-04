@@ -139,6 +139,9 @@ object CareLinkIntake {
     internal var publishIob: (PumpNow?) -> Unit = { p -> CareLinkIob.publish(p) }
 
     @Volatile
+    internal var publishReservoir: (Context, PumpNow?) -> Unit = { c, p -> ModReservoir.onPumpNow(c, p) }
+
+    @Volatile
     internal var closeBasal: suspend (Context) -> Unit = { c -> CareLinkBasalWriter.close(c) }
 
     @Volatile
@@ -248,6 +251,12 @@ object CareLinkIntake {
             // the IoB plate is a display: a failure here is not a failed cycle
             CareLinkLog.w("$tag: active insulin not published (${t.javaClass.simpleName})")
         }
+        try {
+            // the reservoir for the always-on line and the widget (the owner's word 03.12), on its own
+            if (PumpSourceSwitch.bluetoothOn(app)) publishReservoir(app, pump)
+        } catch (t: Throwable) {
+            CareLinkLog.w("$tag: reservoir not published (${t.javaClass.simpleName})")
+        }
         Writes(error, journalFailed)
     }
 
@@ -259,6 +268,8 @@ object CareLinkIntake {
         writeJournal = { c, e, first -> CareLinkJournalWriter.apply(c, e, first) }
         writeBasal = { c, p, at -> CareLinkBasalWriter.apply(c, p, at) }
         publishIob = { p -> CareLinkIob.publish(p) }
+        publishReservoir = { c, p -> ModReservoir.onPumpNow(c, p) }
+        ModReservoir.resetForTest()
         closeBasal = { c -> CareLinkBasalWriter.close(c) }
         endStop = { c, p, at -> CareLinkBasalWriter.endStop(c, p, at) }
     }

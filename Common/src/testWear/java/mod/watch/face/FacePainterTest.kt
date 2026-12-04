@@ -235,7 +235,9 @@ class FacePainterTest {
         listOf(layout.time, layout.value, layout.graph, layout.hours, layout.status).forEach {
             assertTrue("row ${it.top}..${it.bottom} is empty", lit(bitmap, it) > 50)
         }
-        assertEquals(0, lit(bitmap, layout.mark))
+        // the weekday under the date (03.12): a little lit, far less than the status row
+        val weekday = lit(bitmap, layout.weekday)
+        assertTrue("weekday $weekday", weekday in 20..(lit(bitmap, layout.status) / 2))
         assertEquals(0, litOutside(bitmap, 0.01f * size))
         // in range: the number, the arrow and the dots green
         assertTrue(count(bitmap, layout.value, green) > 200)
@@ -446,11 +448,30 @@ class FacePainterTest {
     }
 
     @Test
-    fun theTrialMarkOnlyForATrialUnderTheStatusRow() {
+    fun theTrialMarkOnlyForATrialRightOfTheWeekday() {
         val layout = FaceLayout.compute(size, size)
         val trial = paint(inRange(), ambient = false, trial = true, name = "7e_trial")
-        assertTrue(lit(trial, layout.mark) > 20)
+        val normal = paint(inRange(), ambient = false)
+        assertTrue(lit(trial, layout.weekday) > lit(normal, layout.weekday) + 20)
+        // the weekday stays centred: its row left of the centre is the same with and without the mark
+        fun leftLit(b: Bitmap): Int {
+            val row = layout.weekday
+            var n = 0
+            for (y in row.top.toInt() until row.bottom.toInt()) for (x in 0 until row.centerX.toInt()) {
+                if (b.getPixel(x, y) and 0xFFFFFF != 0) n++
+            }
+            return n
+        }
+        assertTrue(leftLit(normal) > 0)
+        assertEquals(leftLit(normal), leftLit(trial))
         assertEquals(0, litOutside(trial, 0.01f * size))
+    }
+
+    @Test
+    fun theWeekdayInTheDimModeToo() {
+        val layout = FaceLayout.compute(size, size)
+        val dim = paint(inRange(), ambient = true, name = "weekday_ambient")
+        assertTrue(lit(dim, layout.weekday) > 10)
     }
 
     @Test

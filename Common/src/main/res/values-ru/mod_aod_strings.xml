@@ -2,4 +2,5 @@
 <!-- JugglucoNGmod phone always-on display (tk.glucodata.mod.aod): Russian strings. -->
 <resources>
     <string name="mod_aod_iob">АИ</string>
+    <string name="mod_aod_reservoir">Рез</string>
 </resources>

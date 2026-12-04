@@ -44,11 +44,22 @@ object ModWatchMessages {
     const val PATH_ALERTS = "/mod/alerts"
     /** Watch -> phone (DataClient): heart rate and steps batches, `/mod/health/batch/<number>` (part 4). */
     const val PATH_HEALTH_BATCH_PREFIX = "/mod/health/batch/"
+    /**
+     * Phone -> watch, once a new reading of the main sensor is in (build 32, owner's word 03.12): the phone's own
+     * forecast line - the one its always-on display draws - and its active insulin, so the watch face draws the same
+     * line and need not compute its own. Only to watches that declare [CAPABILITY_FORECAST]. Body: [Forecast].
+     */
+    const val PATH_FORECAST = "/mod/forecast"
 
     /** Capability the phone app declares (upstream's mobile/res/values/wear.xml); the watch looks for it. */
     const val CAPABILITY_PHONE = "juggluco"
     /** Capability the watch app declares (upstream's wear/res/values/wear.xml); the phone looks for it. */
     const val CAPABILITY_WATCH = "jugglucowatch"
+    /**
+     * Capability our watch app adds at run time (build 32, `CapabilityClient.addLocalCapability`, no resource of
+     * upstream's overridden): it takes [PATH_FORECAST]. An older watch app never gets the message, so it is not woken.
+     */
+    const val CAPABILITY_FORECAST = "jugglucomod_forecast"
 
     /** Kind in a [SnoozeDone] when no standard alert was going on. */
     const val NO_ALERT = -1
@@ -177,6 +188,109 @@ object ModWatchMessages {
         val age = body.int
         if (tenths !in 0..IOB_MAX_TENTHS || age !in 0..IOB_MAX_AGE_SEC) return null
         return PumpIob(tenths, age)
+    }
+
+    /** [Forecast] states: the phone's line is in the message; the forecast is switched off on the phone. */
+    const val FORECAST_ON = 1
+    const val FORECAST_OFF = 2
+
+    /** [Forecast] lanes: which of upstream's forecast lines the phone sent (their `NotificationPredictionSeries` kinds). */
+    const val LANE_AUTO = 0
+    const val LANE_RAW = 1
+    const val LANE_CALIBRATED = 2
+
+    /** The most points a forecast carries (upstream's horizon is at most 360 minutes in steps of at least 3). */
+    const val FORECAST_MAX_POINTS = 200
+
+    /** The furthest point of a forecast after its first, seconds (upstream's horizon is at most 6 hours). */
+    const val FORECAST_MAX_SPAN_SEC = 7 * 3600
+
+    /** state, phone time, units, lane, the first point's time, the count of points. */
+    private const val FORECAST_HEAD_BYTES = 1 + Long.SIZE_BYTES + 1 + 1 + Long.SIZE_BYTES + Short.SIZE_BYTES
+    private const val FORECAST_POINT_BYTES = Int.SIZE_BYTES + Float.SIZE_BYTES
+
+    /** One point of a [Forecast]: its time (ms, the phone's reading clock) and value (display units). */
+    data class ForecastPoint(val atMs: Long, val value: Float)
+
+    /**
+     * The phone's forecast. [state] - [FORECAST_ON] or [FORECAST_OFF]; [sentAtMs] - phone time (the order of
+     * messages); [isMmol] - the units of the values; [lane] - one of the LANE_ codes; [points] - oldest first, the
+     * first one is the reading the line starts from (its time and value as the phone has them), empty when off;
+     * [iob] - the phone's active insulin as a tick carries it, `null` - the phone has none.
+     *
+     * Wire: the version byte, [state] (byte), [sentAtMs] (long), units (byte, 1 - mmol/L), [lane] (byte), the first
+     * point's time (long, 0 when off), the count (short), per point its seconds after the first (int) and value
+     * (float); then, only when there is one, the active insulin as in a tick ([IOB_FIELD], tenths, age in seconds).
+     */
+    data class Forecast(
+        val state: Int,
+        val sentAtMs: Long,
+        val isMmol: Boolean,
+        val lane: Int,
+        val points: List<ForecastPoint>,
+        val iob: PumpIob? = null,
+    ) {
+        /** The reading the line starts from; `null` when off. */
+        val base: ForecastPoint? get() = points.firstOrNull()
+    }
+
+    fun encodeForecast(forecast: Forecast): ByteArray {
+        val on = forecast.state == FORECAST_ON
+        val points = if (on) forecast.points.take(FORECAST_MAX_POINTS) else emptyList()
+        val base = points.firstOrNull()?.atMs ?: 0L
+        val iob = forecast.iob
+        val buffer = allocate(FORECAST_HEAD_BYTES + points.size * FORECAST_POINT_BYTES + if (iob != null) IOB_BYTES else 0)
+            .put(forecast.state.coerceIn(0, 0xff).toByte())
+            .putLong(forecast.sentAtMs)
+            .put((if (forecast.isMmol) 1 else 0).toByte())
+            .put(forecast.lane.coerceIn(0, 0xff).toByte())
+            .putLong(base)
+            .putShort(points.size.toShort())
+        for (p in points) {
+            buffer.putInt(((p.atMs - base) / 1000L).coerceIn(0L, FORECAST_MAX_SPAN_SEC.toLong()).toInt())
+                .putFloat(p.value)
+        }
+        if (iob != null) {
+            buffer.put(IOB_FIELD.toByte())
+                .putInt(iob.tenths.coerceIn(0, IOB_MAX_TENTHS))
+                .putInt(iob.ageSec.coerceIn(0, IOB_MAX_AGE_SEC))
+        }
+        return buffer.array()
+    }
+
+    /**
+     * The forecast in [data]; `null` when anything is off: a state, units or lane this code does not know, a line with
+     * fewer than 2 points or more than [FORECAST_MAX_POINTS], points not in order or beyond [FORECAST_MAX_SPAN_SEC],
+     * a value that is not a glucose value, a cut-short message - the watch then keeps its own forecast.
+     */
+    fun decodeForecast(data: ByteArray?): Forecast? {
+        val body = open(data, FORECAST_HEAD_BYTES) ?: return null
+        val state = body.get().toInt() and 0xff
+        val sentAt = body.long
+        val units = body.get().toInt()
+        val lane = body.get().toInt() and 0xff
+        val base = body.long
+        val count = body.short.toInt()
+        if (state != FORECAST_ON && state != FORECAST_OFF) return null
+        if (sentAt < 0 || (units != 0 && units != 1) || lane !in LANE_AUTO..LANE_CALIBRATED) return null
+        val points = ArrayList<ForecastPoint>(count.coerceIn(0, FORECAST_MAX_POINTS))
+        if (state == FORECAST_OFF) {
+            if (count != 0) return null
+        } else {
+            if (count !in 2..FORECAST_MAX_POINTS || base <= 0L) return null
+            if (body.remaining() < count * FORECAST_POINT_BYTES) return null
+            var lastOffset = -1
+            for (i in 0 until count) {
+                val offset = body.int
+                val value = body.float
+                if (offset <= lastOffset || offset > FORECAST_MAX_SPAN_SEC) return null
+                if (i == 0 && offset != 0) return null
+                if (!value.isFinite() || value <= 0.1f || value >= 1000f) return null
+                lastOffset = offset
+                points += ForecastPoint(base + offset * 1000L, value)
+            }
+        }
+        return Forecast(state, sentAt, units == 1, lane, points, decodeIob(body))
     }
 
     /** [kind] is one of the standard alert kinds a snooze can name. */

@@ -1,46 +1,33 @@
 package tk.glucodata.mod.carelink
 
-import tk.glucodata.JournalSnapshotAccess
-import tk.glucodata.drivers.api.ApiIobSnapshot
+import tk.glucodata.mod.iob.ModIob
 
 /**
- * JugglucoNGmod, CareLink (stage 4d): the pump's active insulin for upstream's IoB plate, notification and widgets
- * through their remote snapshot `ApiIobSnapshot` (fresh 30 min; eIOB and COB NaN - theirs stay their own computation).
- * It does not go into the forecast or to Nightscout (upstream's choice for remote snapshots). Plan decision 9: the
- * time is the pump's `activeInsulin` time (none - the data time), not later than now; a time more than 5 min ahead is
- * dropped - such a snapshot would stay "fresh" and refuse every real one after it.
+ * JugglucoNGmod, CareLink (stage 4d): the pump's active insulin of each cycle. Since 02.12 the phone computes the number
+ * itself ([ModIob]: as on the pump, or by the app's insulin; it goes on without the link) and puts it into upstream's
+ * remote snapshot `ApiIobSnapshot` for their IoB plate, notification and widgets - this only hands the pump's number
+ * over. Plan decision 9: the time is the pump's `activeInsulin` time (none - the data time), not later than now; a time
+ * more than 5 min ahead is dropped.
  */
 object CareLinkIob {
 
-    /** The snapshot we put there last: [clear] takes away only our own. */
-    @Volatile
-    private var published: ApiIobSnapshot.RemoteIob? = null
-
-    /** [pumpNow] - the snapshot of this answer; null - the empty answer: nothing to publish. Not suspend. */
+    /** [pumpNow] - the snapshot of this answer; null - the empty answer: nothing to hand over. Not suspend. */
     fun publish(pumpNow: PumpNow?) {
         val p = pumpNow ?: return
         val units = p.iobUnits?.takeIf { it.isFinite() && it >= 0.0 } ?: return
         val now = CareLinkClock.now()
         val at = p.iobAtMs ?: p.dataAtMs
         if (at > now + CareLinkPumpNow.IOB_FUTURE_MS) return
-        val remote = ApiIobSnapshot.RemoteIob(units.toFloat(), Float.NaN, Float.NaN, minOf(at, now))
-        if (ApiIobSnapshot.update(remote)) {
-            published = remote
-            JournalSnapshotAccess.invalidateBroadcastIobCache()
-        }
+        ModIob.onPumpReading(units, minOf(at, now))
     }
 
     /**
-     * Sign-out and "sign in again": the pump's number leaves the plate now, not after 30 min (critic of the joints,
-     * N2). Only while the slot still holds our snapshot: the same slot is upstream's API follower source, a newer
-     * number of theirs stays.
+     * The source turned off: the pump's number leaves the plate now, not after 30 min (critic of the joints, N2) - only
+     * while upstream's snapshot still holds ours (the same slot is their API follower source).
      */
     fun clear() {
-        val ours = published ?: return
-        published = null
-        if (ApiIobSnapshot.fresh(CareLinkClock.now()) === ours) {
-            ApiIobSnapshot.clear()
-            JournalSnapshotAccess.invalidateBroadcastIobCache()
-        }
+        ModIob.clear()
+        // the reservoir leaves the always-on line and the widget with it (03.12)
+        ModReservoir.clear()
     }
 }

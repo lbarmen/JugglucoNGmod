@@ -10,9 +10,52 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-27 (in `main`, no tag yet)
 For the user:
-- nothing yet.
+- 2026-12-03 — the watch face draws the phone's forecast line: the phone sends it with every new reading, the same
+  line as on the phone's always-on display (meals, insulin, activity, the time-of-day profile and the adaptive
+  forecast included), the whole horizon. The watch no longer computes its own line while these messages come; it
+  does so again, as before, when the phone is silent for a while, has the notification chart's forecast off or is
+  an older build. A line is drawn only when it starts from the reading the watch shows (the same time and value),
+  never one of an older reading or another lane. The phone's active insulin comes with every reading too, so the
+  face updates it each minute. The author's chart screen in the watch app keeps its own forecast.
+  On the watch: when heart rate and steps collection is switched off, the whole queue goes to the phone, not only
+  what fits in 20 s; the author's tile, if added, follows every reading again.
+- 2026-12-03 — the watch uses less battery. While our watch face is on, the author's complications and tile are not
+  asked to update on every reading (24 requests to the system a minute before; the tile, if added, at most once a
+  minute; on another face the author's complications work as before). Heart rate and steps collection on the watch
+  is off by default, also after an update: the switch "Collect heart rate and steps" on the watch's
+  "JugglucoNGmod - health" page; off, the watch drops its Health Services subscription, sends what it had queued
+  once and sends nothing more, so the phone's "JugglucoNGmod watch" screen keeps the last heart rate, steps and
+  watch battery with their time. On, it works as before, but sends at most every 30 min and never asks for an early
+  delivery on the phone's tick. Glucose, active insulin, alarms and the face's minute frame are unchanged.
+- 2026-12-03 — the insulin left in the pump's reservoir on the phone's always-on display and the widget, on the
+  active insulin line: "IOB 2.4 · Res 85" (whole units, rounded down); as fresh as the active insulin: up to 30 min
+  after the pump's reading the number alone, up to 5 h with the reading's time, then nothing; no reservoir in the
+  pump - no number. The watch face shows the short weekday ("Wed") under the date, smaller, in the dim mode too.
+- 2026-12-02 — active insulin is computed by the phone itself, chosen by the "Active insulin" row of the "Pump"
+  window: "As on the pump" (by default) - the pump's last number carried on between its readings by the pump's own
+  curve, with the active insulin time set as on the pump (2:00–8:00 by 15 min, 5:00 by default; the setting says
+  where it is on the pump) - or "By the app's insulin" - the author's computation from the app's journal (the row
+  says when the journal is off: no number then). Pen doses from the journal are added on top; a journal dose that
+  repeats a pump bolus (the same dose within 2 min of its delivery) is not counted twice. Without the pump link the
+  number no longer freezes: it goes on for up to 5 h (after 30 min marked as old), then disappears - on the
+  always-on display, the widget and the watch face; the home screen and the notification get it through the
+  author's remote snapshot. Self-check: when the carried-on number misses the pump's by more than 0.2 U three times
+  in a row, the pump's own number is shown as is with a hint to check the time; the time found from the pump's
+  numbers is only a hint ("looks like X - check it on the pump").
+- 2026-12-02 — the "Pump" window in the author's style: the setup screen "Setting up the pump" like the author's
+  sensor wizards; "Permanent operation" as the author's master switch; the pump card like the author's sensor card
+  (model and firmware as read, link state in colour, the numbers as a table, "Read" and "Pair again"; with "By the
+  app's insulin" the pump's own active insulin with the app's number under it); the groups "Pump data" and
+  "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-03 — unit tests for the complication-refresh slot (our face on or off, the tile's gap) and the heart rate
+  freeze (off by default, the freeze once, nothing on a tick or a delivery, the 30-minute rule when on); the face
+  reads its limits once a read and keeps its labels per locale; the phone's tick is one preferences write on the
+  watch.
+- 2026-12-03 — unit tests for the reservoir on the active insulin line and the weekday on the watch face.
+- 2026-12-02 — unit tests for the active insulin (the pump's curve, the set time, the self-check, the memory file,
+  the journal copies) and for the new "Pump" window.
 - 2026-12-01 — the front page for the release mod-1.3.3-27: the download buttons and the version line point to it;
   in the table the pump and the phone's always-on display are "since 1.3.3-27" (the first release with them).
 

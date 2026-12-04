@@ -32,6 +32,12 @@ interface HealthSource {
     fun register(context: Context, reason: String): Boolean = false
 
     /**
+     * Drops the subscription (collection switched off, build 31, [HealthCollect]): nothing is delivered until the next
+     * [register]. `true` when it is gone (or there is nothing to drop). Blocking: never on the main thread.
+     */
+    fun unsubscribe(context: Context, reason: String): Boolean = true
+
+    /**
      * Fields for the status row, `key=value;...` without `\t` or line breaks: permissions, subscription and the like
      * (never heart rate or steps). Part of the permanent status: a change sends a status row at once.
      */

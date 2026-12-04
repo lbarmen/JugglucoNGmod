@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.CareLinkNotifier
 import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.ExpandableSettingsCard
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
@@ -37,11 +38,12 @@ import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ConnectedButtonGroup
 
 /**
- * JugglucoNGmod, pump over Bluetooth: the settings of the pump window ([PumpBtSettingsModel]) - the "no data"
- * threshold 20/30/60 min and why not less (the Bluetooth floor, [CareLinkNotifier.BLUETOOTH_MIN_WARN_MIN]), the insulin
- * type of pump boluses, the calculator's carbs, Nightscout; "Phone" - battery optimization, notifications, the sound of
- * our channel; and that the pump's own alarms do not come to the phone. The rows and the insulin dialog as in the old
- * CareLink window.
+ * JugglucoNGmod, pump over Bluetooth: the settings of the pump window ([PumpBtSettingsModel]) as upstream's groups of
+ * rows (window of 02.12). "Pump data": the insulin type of pump boluses, the active insulin row of the active insulin
+ * part ([tk.glucodata.mod.iob.ModIobModeRow] - its texts and logic, our place: second), the calculator's carbs,
+ * Nightscout. "Warnings": "No pump data" opening to the threshold 20/30/60 min and why not less (the Bluetooth floor,
+ * [CareLinkNotifier.BLUETOOTH_MIN_WARN_MIN]), battery optimization, notifications and our channel only when needed, the
+ * sound of our channel; and that the pump's own alarms do not come to the phone. The insulin dialog as before.
  */
 @Composable
 internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenActions) {
@@ -52,29 +54,20 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             actions.onInsulin(it)
         }, onDismiss = { pickInsulin = false })
     }
-    SectionLabel(stringResource(R.string.mod_carelink_section_settings))
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.mod_carelink_warn_after), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        ConnectedButtonGroup(
-            options = state.warnChoices,
-            selectedOption = state.warnAfterMin,
-            onOptionSelected = actions.onWarnAfter,
-            label = { Text(stringResource(R.string.mod_carelink_minutes, it)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        BtHint(stringResource(R.string.mod_carelink_warn_after_hint))
-        BtHint(stringResource(R.string.mod_pumpbt_warn_min, CareLinkNotifier.BLUETOOTH_MIN_WARN_MIN))
-    }
-    Spacer(Modifier.padding(top = 16.dp))
+    SectionLabel(stringResource(R.string.mod_pumpbt_section_pump_data))
+    SettingsItem(
+        title = stringResource(R.string.mod_carelink_insulin),
+        subtitle = state.insulinName ?: stringResource(R.string.mod_carelink_insulin_none),
+        icon = Symbols.ScienceFilled,
+        iconTint = MaterialTheme.colorScheme.primary,
+        position = CardPosition.SINGLE,
+        onClick = if (state.insulinChoices.isEmpty()) null else ({ pickInsulin = true }),
+    )
+    // the active insulin part's row as it is (a card of its own: its corners are its own)
+    Spacer(Modifier.padding(top = 8.dp))
+    tk.glucodata.mod.iob.ModIobModeRow()
+    Spacer(Modifier.padding(top = 8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SettingsItem(
-            title = stringResource(R.string.mod_carelink_insulin),
-            subtitle = state.insulinName ?: stringResource(R.string.mod_carelink_insulin_none),
-            icon = Symbols.ScienceFilled,
-            iconTint = MaterialTheme.colorScheme.primary,
-            position = CardPosition.TOP,
-            onClick = if (state.insulinChoices.isEmpty()) null else ({ pickInsulin = true }),
-        )
         SettingsSwitchItem(
             title = stringResource(R.string.mod_carelink_write_carbs),
             subtitle = stringResource(R.string.mod_carelink_write_carbs_hint),
@@ -82,7 +75,7 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             onCheckedChange = actions.onWriteCarbs,
             icon = Symbols.RestaurantFilled,
             iconTint = MaterialTheme.colorScheme.primary,
-            position = CardPosition.MIDDLE,
+            position = CardPosition.TOP,
         )
         SettingsSwitchItem(
             title = stringResource(R.string.mod_carelink_nightscout),
@@ -94,16 +87,50 @@ internal fun SettingsSection(state: PumpBtSettingsState, actions: PumpBtScreenAc
             position = CardPosition.BOTTOM,
         )
     }
-    SectionLabel(stringResource(R.string.mod_carelink_section_phone))
-    PhoneRows(state, actions)
-    BtHint(stringResource(R.string.mod_pumpbt_no_pump_alerts), Modifier.padding(top = 8.dp))
+    SectionLabel(stringResource(R.string.mod_pumpbt_section_warnings))
+    var warnOpen by rememberSaveable { mutableStateOf(false) }
+    val phone = phoneRows(state, actions)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ExpandableSettingsCard(
+            title = stringResource(R.string.mod_pumpbt_no_data_row),
+            summary = stringResource(R.string.mod_pumpbt_no_data_after, state.warnAfterMin),
+            icon = Symbols.TimerFilled,
+            expanded = warnOpen,
+            onExpandedChange = { warnOpen = it },
+            position = CardPosition.TOP,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.mod_carelink_warn_after),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                ConnectedButtonGroup(
+                    options = state.warnChoices,
+                    selectedOption = state.warnAfterMin,
+                    onOptionSelected = actions.onWarnAfter,
+                    label = { Text(stringResource(R.string.mod_carelink_minutes, it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                BtHint(stringResource(R.string.mod_carelink_warn_after_hint))
+                BtHint(stringResource(R.string.mod_pumpbt_warn_min, CareLinkNotifier.BLUETOOTH_MIN_WARN_MIN))
+            }
+        }
+        phone.forEachIndexed { i, r ->
+            SettingsItem(
+                title = r.title, subtitle = r.hint, icon = r.icon, iconTint = MaterialTheme.colorScheme.primary,
+                position = if (i == phone.size - 1) CardPosition.BOTTOM else CardPosition.MIDDLE, onClick = r.onClick,
+            )
+        }
+    }
+    BtHint(stringResource(R.string.mod_pumpbt_no_pump_alerts), Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
 }
 
 private class PhoneRow(val title: String, val hint: String, val icon: ImageVector, val onClick: () -> Unit)
 
+/** Battery optimization, notifications and our channel - only while they need doing; the sound always (last). */
 @Composable
-private fun PhoneRows(state: PumpBtSettingsState, actions: PumpBtScreenActions) {
-    val tint = MaterialTheme.colorScheme.secondary
+private fun phoneRows(state: PumpBtSettingsState, actions: PumpBtScreenActions): List<PhoneRow> {
     val rows = ArrayList<PhoneRow>(3)
     if (!state.batteryExempt) {
         rows += PhoneRow(
@@ -128,11 +155,7 @@ private fun PhoneRows(state: PumpBtSettingsState, actions: PumpBtScreenActions) 
         stringResource(R.string.mod_carelink_sound), stringResource(R.string.mod_carelink_sound_hint),
         Symbols.VolumeUpFilled, actions.onSound,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        rows.forEachIndexed { i, r ->
-            SettingsItem(title = r.title, subtitle = r.hint, icon = r.icon, iconTint = tint, position = btPosition(i, rows.size), onClick = r.onClick)
-        }
-    }
+    return rows
 }
 
 @Composable

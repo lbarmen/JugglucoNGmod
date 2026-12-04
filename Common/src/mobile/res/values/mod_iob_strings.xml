@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JugglucoNGmod, active insulin computed by the phone: strings of its rows in the pump window
+     (English; Russian in values-ru). Not an overlay of upstream's strings: every name starts with mod_iob_. -->
+<resources>
+    <string name="mod_iob_mode">Active insulin</string>
+    <string name="mod_iob_mode_pump">As on the pump</string>
+    <string name="mod_iob_mode_app">By the app\'s insulin</string>
+    <string name="mod_iob_mode_pump_hint">The pump\'s number, between readings - by the pump\'s own curve with the active insulin time set as on the pump.</string>
+    <string name="mod_iob_mode_app_hint">The journal\'s computation with the insulin type chosen above. The number may differ noticeably from the pump\'s screen.</string>
+    <string name="mod_iob_app_journal_off">The app\'s journal is off - there is no number in this mode.</string>
+    <string name="mod_iob_hint">Pen doses from the journal are added in both. Without the pump: up to 30 min - the number alone, up to 5 h - with the time of the last reading, then nothing.</string>
+    <string name="mod_iob_dia_title">Active insulin time</string>
+    <string name="mod_iob_dia_value">%1$s - must be the same as on the pump</string>
+    <string name="mod_iob_dia_looks_like">By the pump\'s numbers it looks like %1$s - check it on the pump.</string>
+    <string name="mod_iob_dia_check_failed">The computation does not match the pump - the pump\'s number is shown as is. Check the active insulin time.</string>
+    <string name="mod_iob_dia_range">2:00 to 8:00 in steps of 15 min, as on the pump</string>
+    <string name="mod_iob_dia_where">Set the same time as on the pump. On a MiniMed 740G: Settings → Insulin Settings → Bolus Wizard Setup → Active Insulin Time.</string>
+    <string name="mod_iob_dia_check_hint">The phone checks its computation against the pump\'s numbers. If three times in a row the computation over 30-60 minutes is off the pump by more than 0.2 U, the pump\'s number is shown as is and a hint to check the time appears here.</string>
+    <string name="mod_iob_dia_less">15 min less</string>
+    <string name="mod_iob_dia_more">15 min more</string>
+    <string name="mod_iob_save">Save</string>
+    <string name="mod_iob_cancel">Cancel</string>
+</resources>

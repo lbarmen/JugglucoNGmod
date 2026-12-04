@@ -32,6 +32,7 @@ class PhoneBatteryStoreTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences(PhoneBatteryStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        HealthTick.resetForTests()
     }
 
     private fun tick(percent: Int?, charging: Boolean = false, reason: Int = ModWatchMessages.REASON_CYCLE) =
@@ -122,6 +123,15 @@ class PhoneBatteryStoreTest {
         assertFalse(HealthTick.onTick(context, now + minute - 1))
         assertTrue(HealthTick.onTick(context, now + minute))
         assertTrue(HealthTick.onTick(context, now + 6 * minute))
+    }
+
+    @Test
+    fun healthTickWritesNothing() {
+        // build 32 (critic of build 31, item 4): the filter's time is in memory - a tick is one write of the file
+        val prefs = PhoneBatteryStore.prefs(context)
+        assertTrue(HealthTick.onTick(context, now))
+        assertFalse(prefs.contains("health_tick_at"))
+        assertTrue(prefs.all.isEmpty())
     }
 
     @Test
