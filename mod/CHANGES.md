@@ -49,6 +49,10 @@ For the user:
   "Warnings"; "Diagnostics" with the link journal and the key database as pages; the link probe section removed.
 
 Build and checks:
+- 2026-12-04 — `mod/publish-candidate.py --not-installed "..."`: the owner's word to publish a candidate that is not
+  on the phone, only when its app code is the same as the build on the phone and its own files were checked on the
+  emulators; the reason becomes a line of the public tag message. Without it the old gate stands: only the candidate
+  marked installed is published.
 - 2026-12-04 — each release also carries the phone and watch APKs under a name that is the same in every release
   (`JugglucoNGmod.apk`, `JugglucoNGmod-wear.apk`, byte for byte the versioned files), so the front page's download
   buttons can lead to the latest release without an edit: `mod/publish-candidate.py` uploads the copies, checks

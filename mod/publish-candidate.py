@@ -23,7 +23,11 @@ is the same in every release. The in-app updater does not use them (update-manif
 --checked (required with --publish) records the owner's "all ok": what was checked, where, when - one line of plain
 English, nothing personal; it becomes the third line of the public tag message. The script cannot hear the owner:
 it is run with --publish only after the owner's "all ok" for this candidate, never after "not ok".
---publish refuses, and nothing goes out, when: the candidate is not the one marked installed (apk-keep.py installed);
+--not-installed "TEXT" (with --publish or the check alone) is the owner's word to publish a candidate that is not on
+the phone - only when its app code is the same as the build on the phone and its own files were checked otherwise
+(emulators): one line of plain English, nothing personal; it becomes a line of the public tag message.
+--publish refuses, and nothing goes out, when: the candidate is not the one marked installed (apk-keep.py installed)
+and there is no --not-installed;
 it has block branches (its code is not one commit of main); its commit is not in main; a release of this tag exists
 (a draft too); a published release of a newer version exists (the in-app updater takes the newest by publication
 date); the tag points elsewhere; the run is not a successful manual candidate run of mod-build.yml on main; a hash or
@@ -214,7 +218,7 @@ def badging(apk):
     return m.group(1), int(m.group(2)), m.group(3)
 
 
-def check_local(folder, version, n, c):
+def check_local(folder, version, n, c, not_installed=None):
     """Checks on the kept copy; returns what the next steps need, or None when they cannot go on."""
     dist = folder / 'dist'
     phone = dist / f'JugglucoNGmod-{version}-{n}.apk'
@@ -302,12 +306,18 @@ def check_local(folder, version, n, c):
     installed = mark.read_text(encoding='utf-8', errors='replace').strip() if mark.is_file() else ''
     if installed:
         c.ok(f'{folder.name} is marked installed on the phone ({installed[:16]})')
+        if not_installed:
+            say('note  --not-installed is not needed for a candidate marked installed: it is not written')
+            not_installed = None
+    elif not_installed:
+        c.ok(f'{folder.name} is not on the phone; published by the owner\'s word (--not-installed, goes into the tag)')
     else:
         c.bad('gate', f'{folder.name} is not marked installed: only the candidate on the phone is published '
-                      f'(python mod/apk-keep.py installed {folder.name}, once it is there)')
+                      f'(python mod/apk-keep.py installed {folder.name}, once it is there; or the owner\'s word '
+                      f'--not-installed "...")')
     return {'rid': rid, 'run_url': info['run'], 'main': main, 'hashes': hashes, 'sizes': sizes, 'files': files,
             'stable': {STABLE_PHONE: phone, STABLE_WEAR: wear}, 'notes': notes, 'installed': installed,
-            'upstream': vname.rsplit('-phone-mod', 1)[0]}
+            'not_installed': not_installed or '', 'upstream': vname.rsplit('-phone-mod', 1)[0]}
 
 
 def release_files(loc, with_copies=True):
@@ -501,9 +511,12 @@ def probe(loc, version, n, title, c):
 def tag_message(tag, n, loc, checked):
     today = datetime.now().strftime('%Y-%m-%d')
     hold = " (hold=0 by the owner's word)" if loc.get('hold0') else ''
+    skip = (f'Not installed on the owner\'s phone, by the owner\'s word: {loc["not_installed"]}\n'
+            if loc.get('not_installed') else '')
     return (f'{tag}: candidate {n} on JugglucoNG {loc["upstream"]} - main {loc["main"][:9]}\n'
             f'Run: {loc["run_url"]}{hold}\n'
             f'{checked}\n'
+            f'{skip}'
             f'Published {today} with {SCRIPT}: the run\'s own files, sha256 in the release\n')
 
 
@@ -669,6 +682,10 @@ def main():
     mode.add_argument('--verify', action='store_true', help='read only: a published release = the kept copy')
     ap.add_argument('--checked', help='with --publish, required: the owner\'s "all ok" - what was checked, where, '
                                       'when (one line of plain English, nothing personal; goes into the public tag)')
+    ap.add_argument('--not-installed', metavar='TEXT',
+                    help='the owner\'s word to publish a candidate that is not on the phone: why that is safe (the '
+                         'same app code as the build on the phone) and how the candidate\'s own files were checked '
+                         'instead; one line of plain English, nothing personal; goes into the public tag')
     ap.add_argument('--dest', type=Path, default=ROOT.parent / 'apk', help='where mod/apk-keep.py keeps candidates')
     a = ap.parse_args()
     m = keep.DIR_RE.match(a.name)
@@ -676,6 +693,10 @@ def main():
         ap.error(f'{a.name!r} is not mod-X.Y.Z-N')
     if a.checked is not None and not a.publish:
         ap.error('--checked goes with --publish')
+    if a.not_installed is not None and (a.probe or a.verify):
+        ap.error('--not-installed goes with --publish or with the check alone')
+    if a.not_installed is not None and not re.fullmatch(r'[ -~]{20,200}', a.not_installed):
+        ap.error('--not-installed needs one line of 20-200 plain ASCII characters: why it is safe, what was checked')
     if a.publish and not re.fullmatch(r'[ -~]{10,200}', a.checked or ''):
         ap.error('--publish needs --checked "what the owner checked, where, when": the owner\'s "all ok", '
                  'one line of 10-200 plain ASCII characters')
@@ -687,7 +708,7 @@ def main():
     say(f'{what}: {tag} from {a.dest / tag}')
     c = Checks(gates=not a.verify)
     try:
-        loc = check_local(a.dest / tag, version, n, c)
+        loc = check_local(a.dest / tag, version, n, c, a.not_installed)
         if loc is None:
             return 1
         if a.verify:
