@@ -72,13 +72,19 @@ class ModAodDriftTest {
 
     @Test
     fun anyMinuteStaysInRangeNegativeOrFarAhead() {
+        val number = ModAodDrift.span(ModAodDrift.NUMBER_DRIFT_DP, phone)
+        val label = Math.round(ModAodDrift.LABEL_DRIFT_DP * phone)
         for (m in listOf(Long.MIN_VALUE / 2, -1L, 0L, 1L, Long.MAX_VALUE / 2)) {
             val d = ModAodDrift.at(m, phone, dashPeriod)
-            assertTrue(d.y in 0..d.room)
-            assertTrue(d.dashPhase >= 0f && d.dashPhase < dashPeriod)
+            assertTrue("y at $m", d.y in 0..d.room)
+            assertTrue("number at $m", d.numberX in -number / 2..number - number / 2)
+            assertTrue("labels at $m", d.labelX in 0..label)
+            assertTrue("dashes at $m", d.dashPhase >= 0f && d.dashPhase < dashPeriod)
         }
         assertEquals(0, ModAodDrift.triangle(123L, 0))
         assertEquals(0f, ModAodDrift.dashPhase(123L, 0f))
-        assertEquals(ModAodDrift.NONE, ModAodDrift.Offsets(0, 0, 0, 0, 0f))
+        // no density, no drift: the block as before
+        val flat = ModAodDrift.at(m0, 0f, 0f)
+        assertEquals(listOf(0, 0, 0, 0), listOf(flat.room, flat.y, flat.numberX, flat.labelX))
     }
 }
