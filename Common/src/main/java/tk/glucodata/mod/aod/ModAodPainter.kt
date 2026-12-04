@@ -33,7 +33,6 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bounds = Rect()
     private val path = Path()
-    private val rangeDash = DashPathEffect(floatArrayOf(dp(ModAodStyle.RANGE_DASH_DP), dp(ModAodStyle.RANGE_DASH_DP)), 0f)
     private val forecastDash = DashPathEffect(floatArrayOf(dp(ModAodStyle.FORECAST_DASH_DP), dp(ModAodStyle.FORECAST_GAP_DP)), 0f)
 
     private fun dp(v: Float) = v * density
@@ -49,9 +48,14 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
      */
     data class Value(val text: String?, val rate: Float, val sub: String?, val stale: String? = null)
 
+    /** One dash and one gap of the target lines, px. */
+    private fun rangeDashPeriod(): Float = 2f * dp(ModAodStyle.RANGE_DASH_DP)
+
     /**
      * The block on one transparent bitmap [width] wide: the digits [numberSizePx] large, centred on the screen, the
-     * arrow right of them; the chart [chartHeight] high below ([chartHeight] 0 - no chart).
+     * arrow right of them; the chart [chartHeight] high below ([chartHeight] 0 - no chart). [minute] (minutes since the
+     * epoch) puts in the slow drift against burn-in of that minute ([ModAodDrift]): the bitmap is taller by the drift's
+     * room at every minute, so upstream's window keeps one height; null - no drift and no room.
      */
     fun blockBitmap(
         width: Int,
@@ -65,7 +69,9 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         zone: ZoneId,
         hour24: Boolean,
         locale: Locale = Locale.getDefault(),
+        minute: Long? = null,
     ): Bitmap {
+        val drift = if (minute == null) ModAodDrift.NONE else ModAodDrift.at(minute, density, rangeDashPeriod())
         val subSize = numberSizePx * SUB_SHARE
         val topPad = dp(BLOCK_TOP_DP)
         setText(numberSizePx, palette.value, NUMBER_FACE)
@@ -78,11 +84,12 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         val valueBottom = topPad + digitsHeight + subGap + subHeight
         val chartTop = valueBottom + dp(CHART_GAP_DP)
         val height = if (chartHeight > 0) chartTop + chartHeight else valueBottom + dp(BLOCK_TOP_DP)
-        val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), ceil(height).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(width.coerceAtLeast(1), ceil(height).toInt().coerceAtLeast(1) + drift.room, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        drawValue(canvas, width, topPad, digitsHeight, subGap, subHeight, numberSizePx, subSize, value, palette)
+        canvas.translate(0f, drift.y.toFloat())
+        drawValue(canvas, width, topPad, digitsHeight, subGap, subHeight, numberSizePx, subSize, value, palette, drift.numberX.toFloat())
         if (chartHeight > 0) {
-            drawChart(canvas, RectF(0f, chartTop, width.toFloat(), chartTop + chartHeight), plot, isMmol, palette, zoneColor, zone, hour24, locale)
+            drawChart(canvas, RectF(0f, chartTop, width.toFloat(), chartTop + chartHeight), plot, isMmol, palette, zoneColor, zone, hour24, locale, drift)
         }
         return bmp
     }
@@ -98,15 +105,17 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         subSize: Float,
         value: Value,
         palette: ModAodPalette,
+        shiftX: Float = 0f,
     ) {
-        val cx = width / 2f
+        // the centre, moved sideways by the drift ([shiftX]); every text stays inside the side margins
+        val cx = width / 2f + shiftX
         val numberText = value.text
         if (value.stale != null || numberText.isNullOrEmpty()) {
             // no fresh value: the text in the number's place, smaller, grey; no arrow, change or age
             val s = value.stale ?: return
             setFitted(s, subSize * STALE_SHARE, palette.secondary, width, SUB_FACE)
             text.getTextBounds(s, 0, s.length, bounds)
-            canvas.drawText(s, cx - text.measureText(s) / 2f, topPad + digitsHeight / 2f - bounds.exactCenterY(), text)
+            canvas.drawText(s, centredLeft(text.measureText(s), cx, width), topPad + digitsHeight / 2f - bounds.exactCenterY(), text)
             return
         }
         setText(numberSizePx, palette.value, NUMBER_FACE)
@@ -115,7 +124,7 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         val arrowGap = numberSizePx * ARROW_GAP_SHARE
         val hasArrow = value.rate.isFinite()
         // the digits centred; the arrow hangs right of them; all pushed left only when the arrow would reach the margin
-        var numberLeft = cx - numberWidth / 2f
+        var numberLeft = (cx - numberWidth / 2f).coerceAtLeast(dp(ModAodStyle.SIDE_DP))
         val groupRight = numberLeft + numberWidth + if (hasArrow) arrowGap + arrowSize else 0f
         val maxRight = width - dp(ModAodStyle.SIDE_DP)
         if (groupRight > maxRight) numberLeft -= groupRight - maxRight
@@ -128,8 +137,14 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         value.sub?.takeIf { it.isNotEmpty() }?.let { s ->
             // a large AOD text size makes "+0,9 · 17:01 · IOB 2,4 (16:40)" wider than the screen: shrunk, not cut
             setFitted(s, subSize, palette.secondary, width, SUB_FACE)
-            canvas.drawText(s, cx - text.measureText(s) / 2f, baseline + subGap + subHeight, text)
+            canvas.drawText(s, centredLeft(text.measureText(s), cx, width), baseline + subGap + subHeight, text)
         }
+    }
+
+    /** The left of a text [w] wide centred on [cx], kept inside the block's [width] less the side margins when it fits. */
+    private fun centredLeft(w: Float, cx: Float, width: Int): Float {
+        val side = dp(ModAodStyle.SIDE_DP)
+        return (cx - w / 2f).coerceIn(side, maxOf(side, width - side - w))
     }
 
     /** The text paint at [size] in [face], shrunk so [s] fits the block's [width] inside the side margins. */
@@ -143,7 +158,8 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
     /**
      * The chart inside [box]: thin hour lines with their hours under the chart, the dashed target lines with their
      * values at the left end, the forecast dashed from the newest reading on, the 5-minute dots (white in the range,
-     * upstream's range colour outside it).
+     * upstream's range colour outside it). [drift] moves the target lines' dashes along them and their values right
+     * ([ModAodDrift]); the rest of the drift is the caller's.
      */
     fun drawChart(
         canvas: Canvas,
@@ -155,6 +171,7 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         zone: ZoneId,
         hour24: Boolean,
         locale: Locale = Locale.getDefault(),
+        drift: ModAodDrift.Offsets = ModAodDrift.NONE,
     ) {
         val left = box.left + dp(ModAodStyle.SIDE_DP)
         val right = box.right - dp(ModAodStyle.SIDE_DP)
@@ -174,12 +191,13 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
         for (m in marks) canvas.drawLine(x(m.timeMs), top, x(m.timeMs), bottom, stroke)
         drawHourLabels(canvas, marks.map { x(it.timeMs) to it.label }, labelsTop, box.bottom, box.left, box.right, palette)
 
-        // the target lines, dashed, the chart's full width
+        // the target lines, dashed, the chart's full width; the dashes run along them with the drift
         val yHigh = y(plot.high)
         val yLow = y(plot.low)
         stroke.strokeWidth = dp(ModAodStyle.RANGE_LINE_DP).coerceAtLeast(1f)
         stroke.color = palette.rangeLine
-        stroke.pathEffect = rangeDash
+        val dash = rangeDashPeriod() / 2f
+        stroke.pathEffect = DashPathEffect(floatArrayOf(dash, dash), drift.dashPhase)
         for (yLine in listOf(yHigh, yLow)) canvas.drawLine(left, yLine, right, yLine, stroke)
         stroke.pathEffect = null
 
@@ -206,8 +224,8 @@ class ModAodPainter(private val density: Float, private val scaledDensity: Float
             canvas.drawCircle(x(dot.timeMs), y(dot.value), radius, fill)
         }
 
-        // the target lines' values small at the left end, just above each line, over the dots
-        drawRangeLabels(canvas, plot, isMmol, locale, left, top, bottom, yHigh, yLow, palette)
+        // the target lines' values small at the left end, just above each line, over the dots; right by the drift
+        drawRangeLabels(canvas, plot, isMmol, locale, left + drift.labelX, top, bottom, yHigh, yLow, palette)
     }
 
     private fun drawRangeLabels(
