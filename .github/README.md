@@ -16,14 +16,15 @@ It is not made by the author of JugglucoNG. Do not report problems of this build
 </p>
 <p align="center"><sub>Made-up values. Left: our watch face. Right: the "Pump" window on the phone.</sub></p>
 
-<!-- download-links:start (on each release: the tag and the two file names below, the version line) -->
+<!-- download-links:start (the buttons always lead to the latest release: releases/latest/download/<fixed name>,
+     copies that mod/publish-candidate.py puts into every release since mod-1.3.3-33; nothing to edit at a release) -->
 <p align="center">
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27.apk"><img src="/mod/screenshots/download-phone.png" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/latest/download/JugglucoNGmod.apk"><img src="/mod/screenshots/download-phone.png" alt="Download JugglucoNGmod for an Android phone (APK)" height="60"></a>
   &nbsp;
-  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/download/mod-1.3.3-27/JugglucoNGmod-1.3.3-27-wear.apk"><img src="/mod/screenshots/download-watch.png" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
+  <a href="https://github.com/lbarmen/JugglucoNGmod/releases/latest/download/JugglucoNGmod-wear.apk"><img src="/mod/screenshots/download-watch.png" alt="Download JugglucoNGmod for a Wear OS watch (APK)" height="60"></a>
 </p>
-<p align="center"><sub>Version 1.3.3-27 of 2026-12-01, based on JugglucoNG 1.3.3-Alpha ·
-<a href="https://github.com/lbarmen/JugglucoNGmod/releases/tag/mod-1.3.3-27">Release notes</a> ·
+<p align="center"><sub>The latest version ·
+<a href="https://github.com/lbarmen/JugglucoNGmod/releases/latest">What is new</a> ·
 <a href="https://github.com/lbarmen/JugglucoNGmod/releases">All releases</a> · how to install — below</sub></p>
 <!-- download-links:end -->
 

@@ -8,7 +8,18 @@ A version is a tag `mod-<JugglucoNG version>-<our number>` on `main`; it is set 
 Each version has two lists: "For the user" - what is visible in the app, "Build and checks" - everything else.
 A new line goes into the "After …" section, in the same pull request (PR) as the change itself.
 
-## After mod-1.3.3-27 (in `main`, no tag yet)
+## After mod-1.3.3-33 (in `main`, no tag yet)
+For the user:
+- nothing yet.
+
+Build and checks:
+- 2026-12-04 — the front page for the release mod-1.3.3-33: the download buttons lead to the latest release
+  (`releases/latest/download/` and the fixed-name copies), the version line names no version, so nothing on the
+  front page is edited at a release any more.
+
+## mod-1.3.3-33 — 2026-12-04 (based on JugglucoNG 1.3.3-Alpha; candidate 33 from `main` b20f43a2c, the same app code
+as build 32 on the owner's phone and watch since 2026-12-03; not installed on the phone, by the owner's word: its own
+files passed the phone and watch emulators)
 For the user:
 - 2026-12-03 — the watch face draws the phone's forecast line: the phone sends it with every new reading, the same
   line as on the phone's always-on display (meals, insulin, activity, the time-of-day profile and the adaptive
