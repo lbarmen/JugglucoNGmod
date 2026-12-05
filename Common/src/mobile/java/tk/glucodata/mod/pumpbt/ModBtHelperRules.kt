@@ -165,8 +165,10 @@ internal object ModBtHelperRules {
 
     /** How a check ended, for the item's line (the journal gets the numbers). */
     enum class Verdict {
-        /** Off and on again, the pump still among the bonded devices (or no pump address to look for). */
+        /** Off and on again, the pump still among the bonded devices. */
         OK,
+        /** Off and on again; the pump's pairing not known (no pump address kept, the bonded list not read). */
+        OK_NO_PUMP,
         /** Off and on again, but the pump is no longer among the bonded devices. */
         OK_BOND_LOST,
         NOT_OFF,
@@ -190,6 +192,7 @@ internal object ModBtHelperRules {
             offAfterMs == null -> Verdict.NOT_OFF
             onAfterMs == null -> Verdict.NOT_ON
             bonded == false -> Verdict.OK_BOND_LOST
+            bonded == null -> Verdict.OK_NO_PUMP
             else -> Verdict.OK
         }
         BUSY -> Verdict.BUSY

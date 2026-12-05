@@ -48,6 +48,7 @@
 
     <string name="mod_bthelper_notify_title">Bluetooth helper: update ready</string>
     <string name="mod_bthelper_notify_text">Open the pump window, Pairing insurance, and press Update the helper.</string>
+    <string name="mod_bthelper_last_ok_no_pump">Last check %1$s: Bluetooth off after %2$s s, on again after %3$s s. The pairing with the pump was not checked: the phone knows no paired pump yet.</string>
     <string name="mod_bthelper_bt_still_off_title">Bluetooth is off</string>
     <string name="mod_bthelper_bt_still_off_text">After the check Bluetooth did not come on again: the sensor and the pump are not connected. Tap to turn it on.</string>
 </resources>

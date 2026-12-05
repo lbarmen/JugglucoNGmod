@@ -131,7 +131,8 @@ class ModBtHelperRulesTest {
     @Test
     fun verdictOfACheck() {
         assertEquals(Verdict.OK, ModBtHelperRules.verdict(ModBtHelperRules.OK, 800, 3000, bonded = true))
-        assertEquals(Verdict.OK, ModBtHelperRules.verdict(ModBtHelperRules.OK, 800, 3000, bonded = null))
+        // no pump to look for: Bluetooth went off and on, the pairing is not claimed (emulator run 05.12)
+        assertEquals(Verdict.OK_NO_PUMP, ModBtHelperRules.verdict(ModBtHelperRules.OK, 800, 3000, bonded = null))
         assertEquals(Verdict.OK_BOND_LOST, ModBtHelperRules.verdict(ModBtHelperRules.OK, 800, 3000, bonded = false))
         assertEquals(Verdict.NOT_OFF, ModBtHelperRules.verdict(ModBtHelperRules.OK, null, null, null))
         assertEquals(Verdict.NOT_ON, ModBtHelperRules.verdict(ModBtHelperRules.OK, 800, null, null))

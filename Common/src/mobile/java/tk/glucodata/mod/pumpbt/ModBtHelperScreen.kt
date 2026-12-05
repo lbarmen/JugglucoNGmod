@@ -191,7 +191,7 @@ internal fun ModBtHelperPage(onBack: () -> Unit) {
                 lastText(s.lastCheck),
                 Modifier.padding(start = 4.dp, end = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (s.lastCheck?.verdict == Verdict.OK || s.lastCheck == null) MaterialTheme.colorScheme.onSurface
+                color = if (s.lastCheck == null || s.lastCheck.verdict == Verdict.OK || s.lastCheck.verdict == Verdict.OK_NO_PUMP) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.error,
             )
         }
@@ -216,6 +216,7 @@ private fun lastText(l: ModBtHelper.LastCheck?): String {
     val at = ModBtHelper.time(l.atMs)
     val main = when (l.verdict) {
         Verdict.OK -> stringResource(R.string.mod_bthelper_last_ok, at, sec(l.offAfterMs), sec(l.onAfterMs))
+        Verdict.OK_NO_PUMP -> stringResource(R.string.mod_bthelper_last_ok_no_pump, at, sec(l.offAfterMs), sec(l.onAfterMs))
         Verdict.OK_BOND_LOST -> stringResource(R.string.mod_bthelper_last_bond_lost, at, sec(l.offAfterMs), sec(l.onAfterMs))
         Verdict.NOT_OFF -> stringResource(R.string.mod_bthelper_last_not_off, at)
         Verdict.NOT_ON -> stringResource(R.string.mod_bthelper_last_not_on, at)
