@@ -30,7 +30,7 @@ import tk.glucodata.mod.iob.ModPumpIobLine
  * the readings, the number as their app shows it, the arrow's rate, the "no new value" text. We hide their text row
  * (number, arrow, delta, status) and put our block - number, arrow, change, the reading's time and the pump's active
  * insulin, chart - into their chart view. Their service keeps everything else: when to show, the burn-in steps, the light sensor, the refresh,
- * the position.
+ * the position. On top of their burn-in steps the block drifts slowly by the clock, a pixel a minute ([ModAodDrift]).
  *
  * Their settings that still act: chart on/off and size, text size, arrow on/off, the delta interval, the "Bottom"
  * position, opacity. Font, weight and "show delta" do not (our block has its own look, as on the watch).
@@ -138,6 +138,7 @@ object ModAodBlock {
                 NUMBER_DP * dm.density * textScale,
                 if (showChart) (CHART_DP * dm.density * chartScale).toInt() else 0,
                 value, plot, isMmol, palette, zoneColor, zone, hour24, locale,
+                minute = Math.floorDiv(nowMs, 60_000L), // the slow drift against burn-in (ModAodDrift)
             )
             chartView.layoutParams = chartView.layoutParams?.also { it.height = bitmap.height }
             chartView.setImageBitmap(bitmap)

@@ -21,6 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.R
 import tk.glucodata.mod.aod.ModAodBlock
+import tk.glucodata.mod.aod.ModAodDrift
 import tk.glucodata.mod.aod.ModAodPainter
 import tk.glucodata.mod.aod.ModAodPalette
 import tk.glucodata.mod.aod.ModAodPlot
@@ -128,7 +129,7 @@ class ModAodPreviewTest {
 
     private fun valueText(case: Case) = String.format(ru, if (case.range.isMmol) "%.1f" else "%.0f", case.readings.last().value)
 
-    private fun block(case: Case): Bitmap {
+    private fun block(case: Case, minute: Long? = null): Bitmap {
         val last = case.readings.last()
         val sub = if (case.stale == null) {
             val before = case.readings.last { it.timeMs <= last.timeMs - 5 * min }
@@ -140,8 +141,102 @@ class ModAodPreviewTest {
         val plot = ModAodPlot.plot(case.readings, now, case.range.low, case.range.high, case.range.isMmol, case.forecast)
         return ModAodPainter(dm.density, dm.scaledDensity).blockBitmap(
             dm.widthPixels, numberSize(), (200 * dm.density * chartScale).toInt(), value, plot, case.range.isMmol,
-            case.palette, zoneColor(case.range, case.palette), zone, true, ru,
+            case.palette, zoneColor(case.range, case.palette), zone, true, ru, minute,
         )
+    }
+
+    /** The first and the last row with anything drawn. */
+    private fun litRows(bmp: Bitmap): Pair<Int, Int> {
+        var first = -1
+        var last = -1
+        val row = IntArray(bmp.width)
+        for (y in 0 until bmp.height) {
+            bmp.getPixels(row, 0, bmp.width, 0, y, bmp.width, 1)
+            if (row.any { Color.alpha(it) != 0 }) {
+                if (first < 0) first = y
+                last = y
+            }
+        }
+        return first to last
+    }
+
+    private val minuteNow get() = now / min
+    private fun drift(minute: Long) = ModAodDrift.at(minute, dm.density, 2f * ModAodStyle.RANGE_DASH_DP * dm.density)
+
+    @Test
+    fun theDriftMovesTheWholeBlockDownInsideItsRoomAndCutsNothing() {
+        val case = cases.first()
+        val plain = block(case)
+        val (top0, bottom0) = litRows(plain)
+        val room = ModAodDrift.span(ModAodDrift.DRIFT_DP, dm.density)
+        val atTop = Math.floorDiv(minuteNow, 2L * room) * 2L * room
+        for ((minute, y) in listOf(atTop to 0, atTop + room to room)) {
+            assertEquals(y, drift(minute).y)
+            val bmp = block(case, minute)
+            assertEquals("the same height at every minute", plain.height + room, bmp.height)
+            val (top, bottom) = litRows(bmp)
+            assertEquals("top at drift $y", top0 + y, top)
+            // a block cut at the bottom would end on the bitmap's last row, short of bottom0 + y
+            assertEquals("bottom at drift $y", bottom0 + y, bottom)
+        }
+    }
+
+    @Test
+    fun atEveryEndOfTheDriftEveryCaseKeepsItsMarginsAndStaysBelowSamsungsClock() {
+        val room = ModAodDrift.span(ModAodDrift.DRIFT_DP, dm.density)
+        val number = ModAodDrift.span(ModAodDrift.NUMBER_DRIFT_DP, dm.density)
+        val minutes = (minuteNow until minuteNow + 4L * room * number).map { it to drift(it) }
+        val ends = listOf<(ModAodDrift.Offsets) -> Boolean>(
+            { it.y == 0 }, { it.y == room }, { it.numberX == -number / 2 }, { it.numberX == number - number / 2 },
+        ).map { end -> minutes.first { end(it.second) }.first }
+        val margin = (ModAodStyle.SIDE_DP * dm.density / 2f).toInt()
+        val row = IntArray(dm.widthPixels)
+        for (case in cases) for (minute in ends) {
+            val bmp = block(case, minute)
+            assertTrue("${case.name} at $minute: reaches Samsung's clock", overlayTop(bmp) > dm.heightPixels / 3)
+            if (case.palette == ModAodStyle.ON_BLACK) assertTrue("${case.name}: more than 15 % lit", meanBrightness(bmp) < 0.15)
+            for (y in 0 until bmp.height) {
+                bmp.getPixels(row, 0, bmp.width, 0, y, bmp.width, 1)
+                for (x in row.indices) {
+                    if (Color.alpha(row[x]) == 0) continue
+                    assertTrue("${case.name} at $minute: lit pixel in the side margin at $x,$y", x >= margin && x < bmp.width - margin)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theTargetLinesDashesRunAlongThemOnePixelAMinute() {
+        val w = dm.widthPixels
+        val h = (200 * dm.density * chartScale).toInt()
+        val plot = ModAodPlot.plot(emptyList(), now, mmol.low, mmol.high, true, emptyList())
+        fun chart(phase: Float): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+            ModAodPainter(dm.density, dm.scaledDensity).drawChart(
+                Canvas(it), RectF(0f, 0f, w.toFloat(), h.toFloat()), plot, true, ModAodStyle.ON_BLACK,
+                zoneColor(mmol, ModAodStyle.ON_BLACK), zone, true, ru, ModAodDrift.Offsets(0, 0, 0, 0, phase),
+            )
+        }
+        val a = chart(0f)
+        val b = chart(1f)
+        // between the values at the left end and the chart's right end
+        val from = (60 * dm.density).toInt()
+        val to = w - (24 * dm.density).toInt()
+        val ra = IntArray(w)
+        var lineY = -1
+        var most = -1
+        for (y in 0 until h) {
+            a.getPixels(ra, 0, w, 0, y, w, 1)
+            val lit = (from until to).count { Color.alpha(ra[it]) > 128 }
+            if (lit > most) { most = lit; lineY = y }
+        }
+        assertTrue("no dashed line found ($most lit)", most > (to - from) / 4)
+        a.getPixels(ra, 0, w, 0, lineY, w, 1)
+        val rb = IntArray(w).also { b.getPixels(it, 0, w, 0, lineY, w, 1) }
+        // the dashes a pixel on: the new row at x is the old row at x + 1 (thin hour lines cross it in place)
+        val shifted = (from until to).count { abs(Color.alpha(rb[it]) - Color.alpha(ra[it + 1])) <= 16 }
+        val changed = (from until to).count { abs(Color.alpha(rb[it]) - Color.alpha(ra[it])) > 16 }
+        assertTrue("shifted by one pixel: $shifted of ${to - from}", shifted >= (to - from) * 0.95)
+        assertTrue("the dashes did not move", changed > (to - from) / 20)
     }
 
     /** The overlay's top on the screen: upstream's "Bottom" - gravity BOTTOM, 100 px above the bottom edge. */
