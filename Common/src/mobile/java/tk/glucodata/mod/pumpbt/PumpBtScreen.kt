@@ -202,6 +202,7 @@ internal fun PumpBtScreen(
             onDone = { windowSeen = true },
             onJournal = { page = PumpBtPage.JOURNAL },
             onKeys = { page = PumpBtPage.KEYS },
+            onInsurance = { page = PumpBtPage.INSURANCE },
         )
         else -> MainWindow(
             state, source, controls, settings, pumpNow, now, actions, mainScroll,
