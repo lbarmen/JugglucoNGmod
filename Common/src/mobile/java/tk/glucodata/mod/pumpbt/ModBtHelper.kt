@@ -1,0 +1,654 @@
+package tk.glucodata.mod.pumpbt
+
+import android.app.Activity
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.ServiceConnection
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+import tk.glucodata.R
+import tk.glucodata.mod.carelink.CareLinkNotifier
+import tk.glucodata.mod.pumpbt.ModBtHelperRules.Kind
+import tk.glucodata.mod.pumpbt.ModBtHelperRules.Verdict
+import java.io.File
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
+
+/**
+ * JugglucoNGmod, pump pairing insurance (Bluetooth helper, step 1): the Android side - what the pump window's item
+ * shows, installing and updating the helper from this APK's assets, the manual check and the update notification.
+ * Only platform API (no upstream code): [PackageInstaller], [PackageManager], a bound service and a binder.
+ *
+ * - State: the helper inside this APK (`assets/mod_bthelper.apk`, its version read from a copy in the cache; no asset -
+ *   not a `mod` build, the item is hidden), the installed helper (version, same signing certificates as this app),
+ *   Bluetooth on, the last check. Kept between processes: the last check and the helper version already told by the
+ *   update notification (`noBackupFilesDir/mod-pumpbt/helper.json`).
+ * - Install / update: a [PackageInstaller] session with the asset, committed to our own receiver
+ *   ([ModBtHelperInstallReceiver], not exported); Android shows its confirmation when it wants one. Without the
+ *   permission to install apps the system setting for this app opens. Never on its own: only by the person's tap.
+ * - Check: binds the helper, asks RESTART, follows [BluetoothAdapter.ACTION_STATE_CHANGED] itself (off after, on after
+ *   - ms from the request), reads whether the pump is still bonded and the helper's STATUS; one to three journal lines
+ *   `helper: ...`; unbinds after the result or after [ModBtHelperRules.CHECK_TIMEOUT_MS]. The delayed check runs 60 s
+ *   later under this app's partial wake lock.
+ * - Update notice: at the process start ([ModPumpStarter]) and after an app update ([PumpBtUpdateReceiver]): an
+ *   installed helper of ours older than the one inside - one ordinary notification per new version.
+ */
+internal object ModBtHelper {
+
+    data class LastCheck(
+        val atMs: Long,
+        val verdict: Verdict,
+        val offAfterMs: Long?,
+        val onAfterMs: Long?,
+        val delayed: Boolean,
+        /** The helper's STATUS was of a newer format: update JugglucoNGmod. */
+        val helperNewer: Boolean = false,
+    )
+
+    enum class InstallNote { NONE, NEED_PERMISSION, INSTALLING, WAITING_CONFIRM, INSTALLED, FAILED }
+
+    data class State(
+        val bundled: Long? = null,
+        val installed: Long? = null,
+        val ours: Boolean = false,
+        val kind: Kind = Kind.NONE,
+        val bluetoothOn: Boolean = false,
+        val checking: Boolean = false,
+        /** When the delayed check starts (wall clock); null - none set. */
+        val delayedAtMs: Long? = null,
+        val lastCheck: LastCheck? = null,
+        val note: InstallNote = InstallNote.NONE,
+        val noteDetail: String? = null,
+    )
+
+    const val ACTION_INSTALL = "tk.glucodata.mod.pumpbt.HELPER_INSTALL_STATUS"
+    private const val NOTIFY_ID = 1_947_040
+    private const val WAKE_TAG = "JugglucoNGmod:bthelper"
+    private const val STATE_FILE = "helper.json"
+    private const val K_NOTIFIED = "notified_version"
+    private const val K_LAST = "last_check"
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "ModBtHelper").apply { isDaemon = true } }
+    private val main = Handler(Looper.getMainLooper())
+    private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+    /** The asset's version, read once per process; [NO_ASSET] - none in this APK. */
+    @Volatile private var bundledCache: Long? = null
+    private const val NO_ASSET = -1L
+
+    // main thread
+    private var check: Check? = null
+    private var delayed: Runnable? = null
+
+    fun time(ms: Long): String = timeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+    // MARK: - State
+
+    /** Reads everything again in the background (the window calls it when it comes to the front). */
+    fun refresh(context: Context) {
+        val app = context.applicationContext
+        io.execute { load(app) }
+    }
+
+    /** Background thread. */
+    private fun load(app: Context): State {
+        val bundled = bundledVersion(app)
+        val info = installedInfo(app)
+        val ours = info != null && ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))
+        val kind = ModBtHelperRules.kind(bundled, info?.let(::versionOf), ours)
+        val last = readFile(app).optJSONObject(K_LAST)?.let(::lastFrom)
+        _state.update {
+            it.copy(
+                bundled = bundled,
+                installed = info?.let(::versionOf),
+                ours = ours,
+                kind = kind,
+                bluetoothOn = bluetoothOn(app),
+                lastCheck = it.lastCheck ?: last,
+                note = if (it.note == InstallNote.INSTALLING || it.note == InstallNote.WAITING_CONFIRM) {
+                    if (kind == Kind.WORKS) InstallNote.INSTALLED else it.note
+                } else {
+                    it.note
+                },
+            )
+        }
+        return _state.value
+    }
+
+    /** versionCode of the helper inside this APK; null - none (not a `mod` build). Background thread. */
+    private fun bundledVersion(app: Context): Long? {
+        bundledCache?.let { return if (it == NO_ASSET) null else it }
+        val file = bundledFile(app)
+        val v = file?.let {
+            try {
+                app.packageManager.getPackageArchiveInfo(it.path, 0)?.let(::versionOf)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        bundledCache = v ?: NO_ASSET
+        return v
+    }
+
+    /** A copy of the asset in the cache (the installer and getPackageArchiveInfo need a file); null - no asset. */
+    private fun bundledFile(app: Context): File? {
+        val dir = File(app.cacheDir, "mod-bthelper")
+        val out = File(dir, ModBtHelperRules.ASSET)
+        return try {
+            app.assets.open(ModBtHelperRules.ASSET).use { input ->
+                dir.mkdirs()
+                val tmp = File(dir, ModBtHelperRules.ASSET + ".part")
+                tmp.outputStream().use { input.copyTo(it) }
+                if (!tmp.renameTo(out)) {
+                    out.delete()
+                    if (!tmp.renameTo(out)) return null
+                }
+            }
+            out
+        } catch (_: java.io.FileNotFoundException) {
+            null
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper asset not copied (${t.javaClass.simpleName})")
+            null
+        }
+    }
+
+    private fun installedInfo(app: Context): PackageInfo? = try {
+        app.packageManager.getPackageInfo(ModBtHelperRules.PACKAGE, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (t: Throwable) {
+        PumpBtLog.w("helper not looked up (${t.javaClass.simpleName})")
+        null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun versionOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+    /** SHA-256 (hex) of the certificates that signed [pkg]'s APK; empty - not known. */
+    @Suppress("DEPRECATION")
+    private fun signers(app: Context, pkg: String): Set<String> = try {
+        val pm = app.packageManager
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        } else {
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
+        }
+        sigs.orEmpty().filterNotNull().map { s ->
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    } catch (_: Throwable) {
+        emptySet()
+    }
+
+    private fun adapter(app: Context): BluetoothAdapter? =
+        (app.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+
+    private fun bluetoothOn(app: Context): Boolean = try {
+        adapter(app)?.isEnabled == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    // MARK: - Install, update, remove
+
+    /** "Install the helper" / "Update the helper": only by the person's tap. [context] - the window (an activity). */
+    fun install(context: Context) {
+        val app = context.applicationContext
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            journal(app, "helper: install - this app may not install apps yet, the system setting opened")
+            _state.update { it.copy(note = InstallNote.NEED_PERMISSION, noteDetail = null) }
+            start(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + app.packageName)))
+            return
+        }
+        _state.update { it.copy(note = InstallNote.INSTALLING, noteDetail = null) }
+        io.execute {
+            val failure = try {
+                commit(app)
+            } catch (t: Throwable) {
+                t.javaClass.simpleName
+            }
+            if (failure != null) {
+                journal(app, "helper: install not started ($failure)")
+                _state.update { it.copy(note = InstallNote.FAILED, noteDetail = failure) }
+            }
+        }
+    }
+
+    /** Background thread. null - committed (the result comes to [ModBtHelperInstallReceiver]); else why not. */
+    private fun commit(app: Context): String? {
+        val file = bundledFile(app) ?: return "no helper inside this app"
+        val version = bundledVersion(app)
+        val installer = app.packageManager.packageInstaller
+        // our own sessions for the helper left by an earlier try (never upstream's updater sessions)
+        runCatching {
+            installer.mySessions.filter { it.appPackageName == ModBtHelperRules.PACKAGE }
+                .forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(ModBtHelperRules.PACKAGE)
+            // Android decides whether it asks: an update of the helper this app installed may go without the window
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED) }
+            }
+        }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out, 64 * 1024) }
+                    session.fsync(out)
+                }
+                val intent = Intent(app, ModBtHelperInstallReceiver::class.java).setAction(ACTION_INSTALL)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                session.commit(PendingIntent.getBroadcast(app, NOTIFY_ID, intent, flags).intentSender)
+            }
+        } catch (t: Throwable) {
+            runCatching { installer.abandonSession(id) }
+            throw t
+        }
+        journal(app, "helper: install of version ${version ?: "?"} handed to Android")
+        return null
+    }
+
+    /** [ModBtHelperInstallReceiver]: the session's status. */
+    internal fun installStatus(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.take(160)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                journal(app, "helper: install waits for the confirmation on screen")
+                _state.update { it.copy(note = InstallNote.WAITING_CONFIRM, noteDetail = null) }
+                if (confirm != null) start(app, confirm)
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                _state.update { it.copy(note = InstallNote.INSTALLED, noteDetail = null) }
+                io.execute {
+                    val s = load(app)
+                    journal(app, "helper: installed, version ${s.installed ?: "?"}" + if (s.ours) "" else " - NOT our signature")
+                    cancelNotice(app)
+                }
+            }
+            else -> {
+                journal(app, "helper: install failed - status $status" + (message?.let { " ($it)" } ?: ""))
+                _state.update { it.copy(note = InstallNote.FAILED, noteDetail = message ?: "status $status") }
+                refresh(app)
+            }
+        }
+    }
+
+    /** "Remove": the system's own removal dialog for the helper (one with another signature is never used). */
+    fun uninstall(context: Context) {
+        val app = context.applicationContext
+        journal(app, "helper: removal asked (installed helper with another signature)")
+        val uri = Uri.parse("package:" + ModBtHelperRules.PACKAGE)
+        if (!start(context, Intent(Intent.ACTION_DELETE, uri))) {
+            start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+        }
+    }
+
+    private fun start(context: Context, intent: Intent): Boolean = try {
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    } catch (t: Throwable) {
+        PumpBtLog.w("helper: activity not started (${t.javaClass.simpleName})")
+        false
+    }
+
+    // MARK: - Update notice
+
+    /** Process start and app update: one ordinary notification per new helper version inside this APK. */
+    fun checkUpdate(context: Context) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                val s = load(app)
+                val told = readFile(app).optLong(K_NOTIFIED, 0L)
+                if (!ModBtHelperRules.shouldNotify(s.kind, s.bundled, told)) return@execute
+                if (notice(app)) {
+                    writeFile(app) { it.put(K_NOTIFIED, s.bundled ?: 0L) }
+                    PumpBtJournal.init(app)
+                    PumpBtJournal.add("helper: version ${s.installed} installed, ${s.bundled} inside this app - update notice shown")
+                }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper update check failed (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** The notice on the ordinary pump channel; false - not shown (notifications or the channel off). */
+    private fun notice(app: Context): Boolean {
+        val nm = app.getSystemService(NotificationManager::class.java) ?: return false
+        if (!nm.areNotificationsEnabled()) return false
+        CareLinkNotifier.ensureChannel(app)
+        if (CareLinkNotifier.channelOff(app)) return false
+        val tap = (PumpBtActivity.intentIfDeclared(app) ?: app.packageManager.getLaunchIntentForPackage(app.packageName))
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            ?.let { PendingIntent.getActivity(app, NOTIFY_ID, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        val text = app.getString(R.string.mod_bthelper_notify_text)
+        val n = NotificationCompat.Builder(app, CareLinkNotifier.CHANNEL)
+            .setSmallIcon(R.drawable.novalue)
+            .setContentTitle(app.getString(R.string.mod_bthelper_notify_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .apply { if (tap != null) setContentIntent(tap) }
+            .build()
+        return try {
+            nm.notify(NOTIFY_ID, n)
+            true
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper notice refused (${t.javaClass.simpleName})")
+            false
+        }
+    }
+
+    private fun cancelNotice(app: Context) {
+        runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
+    }
+
+    // MARK: - Check
+
+    /** "Check now". Main thread. */
+    fun checkNow(context: Context) = startCheck(context.applicationContext, delayed = false, wake = null)
+
+    /** "Insurance check in 60 s": the same check 60 s later, under this app's partial wake lock. Main thread. */
+    fun checkIn60s(context: Context) {
+        val app = context.applicationContext
+        if (check != null || delayed != null) return
+        val wake = wakeLock(app, ModBtHelperRules.DELAYED_CHECK_MS + ModBtHelperRules.CHECK_TIMEOUT_MS + 20_000L)
+        val at = System.currentTimeMillis() + ModBtHelperRules.DELAYED_CHECK_MS
+        val r = Runnable {
+            delayed = null
+            _state.update { it.copy(delayedAtMs = null) }
+            startCheck(app, delayed = true, wake = wake)
+        }
+        delayed = r
+        _state.update { it.copy(delayedAtMs = at) }
+        journal(app, "helper: check after 60 s set, it starts at ${time(at)}")
+        main.postDelayed(r, ModBtHelperRules.DELAYED_CHECK_MS)
+    }
+
+    private fun wakeLock(app: Context, ms: Long): PowerManager.WakeLock? = try {
+        (app.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)
+            ?.apply {
+                setReferenceCounted(false)
+                acquire(ms)
+            }
+    } catch (t: Throwable) {
+        PumpBtLog.w("helper: no wake lock (${t.javaClass.simpleName})")
+        null
+    }
+
+    private fun startCheck(app: Context, delayed: Boolean, wake: PowerManager.WakeLock?) {
+        if (check != null) {
+            journal(app, "helper: a check is running already")
+            release(wake)
+            return
+        }
+        val c = Check(app, delayed, wake ?: wakeLock(app, ModBtHelperRules.CHECK_TIMEOUT_MS + 20_000L))
+        check = c
+        _state.update { it.copy(checking = true) }
+        c.start()
+    }
+
+    private fun release(wake: PowerManager.WakeLock?) {
+        try {
+            if (wake?.isHeld == true) wake.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** One binder call; null - no answer (the helper went away, refused the call). Background thread. */
+    private fun transact(binder: IBinder, code: Int, read: (Parcel) -> Unit): Int? {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(ModBtHelperRules.DESCRIPTOR)
+            if (!binder.transact(code, data, reply, 0)) return null
+            val answer = reply.readInt()
+            if (answer == ModBtHelperRules.OK) read(reply)
+            answer
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper call $code failed (${t.javaClass.simpleName})")
+            null
+        } finally {
+            reply.recycle()
+            data.recycle()
+        }
+    }
+
+    /** Is the pump still among the bonded devices; null - not known (no address kept, Bluetooth off, no permission). */
+    private fun pumpBonded(app: Context): Boolean? = try {
+        if (!PumpBtStore.addressKnown(app)) {
+            null
+        } else {
+            val address = PumpBtSource.store(app).pumpAddress
+            val a = adapter(app)
+            if (a == null || !a.isEnabled) {
+                null
+            } else {
+                @Suppress("MissingPermission")
+                val bonded = a.bondedDevices?.map { d -> d.address to runCatching { d.name }.getOrNull() } ?: emptyList()
+                PumpBtAlertRules.bondedFrom(address, bonded)
+            }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** One check: bind, RESTART, follow Bluetooth, the bond, STATUS, journal, unbind. Main thread except the calls. */
+    private class Check(val app: Context, val delayed: Boolean, val wake: PowerManager.WakeLock?) : ServiceConnection {
+        @Volatile private var requestAt = 0L
+        private var offAfter: Long? = null
+        private var onAfter: Long? = null
+        private var answer: Int? = null
+        private var binder: IBinder? = null
+        private var bound = false
+        private var registered = false
+        private var done = false
+        private val timeout = Runnable { finish() }
+
+        private val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED || requestAt == 0L || done) return
+                val t = SystemClock.elapsedRealtime() - requestAt
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_OFF -> if (offAfter == null) offAfter = t
+                    BluetoothAdapter.STATE_ON -> if (offAfter != null && onAfter == null) {
+                        onAfter = t
+                        // the bonded devices a moment later
+                        main.removeCallbacks(timeout)
+                        main.postDelayed(timeout, ModBtHelperRules.BOND_READ_DELAY_MS)
+                    }
+                }
+            }
+        }
+
+        fun start() {
+            try {
+                ContextCompat.registerReceiver(
+                    app, receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                registered = true
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: Bluetooth state not followed (${t.javaClass.simpleName})")
+            }
+            val intent = Intent().setComponent(ComponentName(ModBtHelperRules.PACKAGE, ModBtHelperRules.SERVICE))
+            bound = try {
+                app.bindService(intent, this, Context.BIND_AUTO_CREATE)
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: not bound (${t.javaClass.simpleName})")
+                false
+            }
+            if (!bound) {
+                journal(app, "helper: not reachable (bindService refused)")
+                finish()
+                return
+            }
+            // binding, the helper's 15 + 15 s and a margin
+            main.postDelayed(timeout, ModBtHelperRules.CHECK_TIMEOUT_MS)
+        }
+
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (done || service == null || binder != null) return
+            binder = service
+            io.execute {
+                requestAt = SystemClock.elapsedRealtime()
+                val a = transact(service, ModBtHelperRules.CODE_RESTART) {}
+                main.post {
+                    if (done) return@post
+                    answer = a
+                    if (a != ModBtHelperRules.OK) finish()
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            // the helper's process went away; Bluetooth is still followed until the timeout
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            if (answer == null) finish()
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            finish()
+        }
+
+        fun finish() {
+            if (done) return
+            done = true
+            main.removeCallbacks(timeout)
+            if (registered) runCatching { app.unregisterReceiver(receiver) }
+            val a = answer
+            val off = offAfter
+            val on = onAfter
+            val b = binder
+            io.execute {
+                val bonded = if (a == ModBtHelperRules.OK) pumpBonded(app) else null
+                var parsed: ModBtHelperRules.Parsed? = null
+                if (b != null && a != null && a != ModBtHelperRules.NOT_OURS) {
+                    transact(b, ModBtHelperRules.CODE_STATUS) { reply -> parsed = ModBtHelperRules.parseStatus(reply.createLongArray()) }
+                }
+                val verdict = ModBtHelperRules.verdict(a, off, on, bonded)
+                journal(app, ModBtHelperRules.checkLine(a, off, on, bonded, delayed))
+                parsed?.let { p -> journal(app, ModBtHelperRules.statusLine(p) { ms -> time(ms) }) }
+                val last = LastCheck(System.currentTimeMillis(), verdict, off, on, delayed, parsed is ModBtHelperRules.Parsed.Newer)
+                runCatching { writeFile(app) { it.put(K_LAST, lastJson(last)) } }
+                main.post {
+                    if (bound) runCatching { app.unbindService(this) }
+                    release(wake)
+                    if (check === this) check = null
+                    _state.update { it.copy(checking = false, lastCheck = last, bluetoothOn = bluetoothOn(app)) }
+                }
+            }
+        }
+    }
+
+    // MARK: - Small file
+
+    private fun stateFile(app: Context) = File(File(app.noBackupFilesDir, PumpBtStore.DIR), STATE_FILE)
+
+    /** Background thread (one writer: [io]). */
+    private fun readFile(app: Context): JSONObject = try {
+        val f = stateFile(app)
+        if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
+    } catch (_: Throwable) {
+        JSONObject()
+    }
+
+    private fun writeFile(app: Context, change: (JSONObject) -> Unit) {
+        val o = readFile(app)
+        change(o)
+        val f = stateFile(app)
+        f.parentFile?.mkdirs()
+        val tmp = File(f.parentFile, "$STATE_FILE.tmp")
+        tmp.writeText(o.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
+    }
+
+    private fun lastJson(l: LastCheck) = JSONObject().apply {
+        put("at", l.atMs)
+        put("verdict", l.verdict.name)
+        put("off", l.offAfterMs ?: -1L)
+        put("on", l.onAfterMs ?: -1L)
+        put("delayed", l.delayed)
+        put("newer", l.helperNewer)
+    }
+
+    private fun lastFrom(o: JSONObject): LastCheck? = try {
+        LastCheck(
+            atMs = o.getLong("at"),
+            verdict = Verdict.valueOf(o.getString("verdict")),
+            offAfterMs = o.optLong("off", -1L).takeIf { it >= 0 },
+            onAfterMs = o.optLong("on", -1L).takeIf { it >= 0 },
+            delayed = o.optBoolean("delayed", false),
+            helperNewer = o.optBoolean("newer", false),
+        )
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun journal(app: Context, line: String) {
+        PumpBtJournal.init(app)
+        PumpBtJournal.add(line)
+    }
+}
+
+/**
+ * The helper install session's status ([ModBtHelper.installStatus]). Not exported: only our own explicit PendingIntent
+ * (the session's commit) reaches it.
+ */
+class ModBtHelperInstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ModBtHelper.ACTION_INSTALL) return
+        try {
+            ModBtHelper.installStatus(context, intent)
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper install status failed (${t.javaClass.simpleName})")
+        }
+    }
+}

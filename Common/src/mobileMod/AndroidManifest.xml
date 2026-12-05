@@ -7,7 +7,13 @@
          while it is installed (package visibility of Android 11+). -->
     <queries>
         <package android:name="com.omronhealthcare.omronconnect" />
+        <!-- Pairing insurance: our Bluetooth helper (mod/bthelper) - its version and signature, binding its service -->
+        <package android:name="tk.glucodata.ng.mod.bthelper" />
     </queries>
+    <!-- Pairing insurance: "Remove" opens Android's own removal dialog for a helper with another signature
+         (ACTION_DELETE; without this permission Android 9+ closes that dialog at once). An install-time permission:
+         it only lets the app ask, the person confirms every removal. Installing uses upstream's REQUEST_INSTALL_PACKAGES. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <application>
         <!-- Pump data starter (old name kept): on every process start, in the background, the one-time removal of what
              the CareLink cloud left on the phone and the pump launcher shortcut. Not exported: nobody queries it. -->
@@ -51,6 +57,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Pairing insurance: the status of the Bluetooth helper's install session. Not exported: the session's commit
+             PendingIntent names this component explicitly. -->
+        <receiver
+            android:name="tk.glucodata.mod.pumpbt.ModBtHelperInstallReceiver"
+            android:exported="false" />
         <!-- Watch block: our Data Layer messages from the watch (/mod/...). Exported like upstream's MessageReceiver:
              Google Play services delivers them; only our watch app (same package and signature) can send them. -->
         <service

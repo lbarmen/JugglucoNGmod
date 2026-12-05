@@ -128,8 +128,11 @@ internal class PumpBtScreenActions(
     val onBluetoothSettings: () -> Unit,
 )
 
-/** A page inside the pump window: the window itself, the link journal, the key database, the warnings under "?". */
-private enum class PumpBtPage { MAIN, JOURNAL, KEYS, HELP }
+/**
+ * A page inside the pump window: the window itself, the link journal, the key database, the warnings under "?", the
+ * pairing insurance (Bluetooth helper, [ModBtHelperPage]).
+ */
+private enum class PumpBtPage { MAIN, JOURNAL, KEYS, HELP, INSURANCE }
 
 /**
  * JugglucoNGmod, pump over Bluetooth: the drawing of the one pump window (window of 02.12, the owner's "fully in the
@@ -192,6 +195,7 @@ internal fun PumpBtScreen(
         page == PumpBtPage.JOURNAL -> JournalPage(step, state, source, controls, journal, actions, toMain)
         page == PumpBtPage.KEYS -> KeysPage(state, actions, toMain)
         page == PumpBtPage.HELP -> HelpPage(toMain)
+        page == PumpBtPage.INSURANCE -> ModBtHelperPage(toMain)
         PumpBtWindow.setupScreen(step, windowSeen) -> PumpBtSetupScreen(
             step, state, source, actions,
             onTurnOn = { askOn = true },
@@ -225,7 +229,7 @@ internal fun PumpBtScreen(
 
 /** A page of the window: upstream's top bar with the back arrow, the content scrolling under it. */
 @Composable
-private fun PumpBtPageScaffold(
+internal fun PumpBtPageScaffold(
     title: String,
     onBack: () -> Unit,
     barActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
@@ -305,7 +309,10 @@ private fun MainWindow(
             DeviceCard(state, source, controls, pumpNow, now, actions)
         }
         SettingsSection(settings, actions)
+        // pairing insurance: the Bluetooth helper (shown only when this APK carries it - the `mod` build)
+        ModBtHelperSection(onOpen = { onPage(PumpBtPage.INSURANCE) })
         SectionLabel(stringResource(R.string.mod_pumpbt_section_diagnostics))
+        val helperCheck = modBtHelperDelayedShown()
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val last = source.link.returns.firstOrNull()
             SettingsItem(
@@ -320,16 +327,17 @@ private fun MainWindow(
                 title = stringResource(R.string.mod_pumpbt_wizard_key_title),
                 subtitle = keyShortText(state),
                 icon = Symbols.KeyFilled,
-                position = CardPosition.BOTTOM,
+                position = if (helperCheck) CardPosition.MIDDLE else CardPosition.BOTTOM,
                 onClick = { onPage(PumpBtPage.KEYS) },
                 trailingContent = { Chevron() },
             )
+            if (helperCheck) ModBtHelperDelayedItem(CardPosition.BOTTOM)
         }
     }
 }
 
 @Composable
-private fun Chevron() {
+internal fun Chevron() {
     Icon(Symbols.ChevronRightFilled, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

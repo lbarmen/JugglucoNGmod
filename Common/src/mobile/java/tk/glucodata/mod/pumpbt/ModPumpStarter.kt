@@ -71,6 +71,7 @@ class ModPumpStarter : ContentProvider() {
             step("trial") { s.trial(app) }
             step("source") { s.init(app) }
             step("watchdog") { s.watchdog(app) }
+            step("helper") { s.helper(app) }
         }
 
         /** The source is started with the process: it is on, or the link state holds a pump's address. */
@@ -113,6 +114,9 @@ internal interface StarterSteps {
     fun trial(app: Context)
     fun init(app: Context)
     fun watchdog(app: Context)
+
+    /** Pairing insurance: the Bluetooth helper's update notice ([ModBtHelper.checkUpdate], in the background). */
+    fun helper(app: Context) {}
 }
 
 internal object RealStarterSteps : StarterSteps {
@@ -149,4 +153,6 @@ internal object RealStarterSteps : StarterSteps {
         PumpBtWatchdog.follow(app)
         PumpBtWatchdog.sync(app)
     }
+
+    override fun helper(app: Context) = ModBtHelper.checkUpdate(app)
 }

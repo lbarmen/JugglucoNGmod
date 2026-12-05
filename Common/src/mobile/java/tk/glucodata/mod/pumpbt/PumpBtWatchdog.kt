@@ -503,5 +503,11 @@ class PumpBtUpdateReceiver : BroadcastReceiver() {
         } catch (t: Throwable) {
             PumpBtLog.w("pump start after the update failed (${t.javaClass.simpleName})")
         }
+        // pairing insurance: a newer Bluetooth helper inside this update - one notice per version (also with the source off)
+        try {
+            ModBtHelper.checkUpdate(context)
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper update check after the update failed (${t.javaClass.simpleName})")
+        }
     }
 }
