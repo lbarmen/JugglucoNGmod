@@ -191,7 +191,7 @@ internal fun ModBtHelperPage(onBack: () -> Unit) {
                 lastText(s.lastCheck),
                 Modifier.padding(start = 4.dp, end = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (s.lastCheck == null || s.lastCheck.verdict == Verdict.OK || s.lastCheck.verdict == Verdict.OK_NO_PUMP) MaterialTheme.colorScheme.onSurface
+                color = if (s.lastCheck?.verdict.let { it == null || it == Verdict.OK || it == Verdict.OK_NO_PUMP }) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.error,
             )
         }
