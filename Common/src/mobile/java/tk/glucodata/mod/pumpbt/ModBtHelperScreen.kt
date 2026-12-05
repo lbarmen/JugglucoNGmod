@@ -147,7 +147,8 @@ internal fun ModBtHelperPage(onBack: () -> Unit) {
         }
         noteText(s)?.let { BtHint(it, Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)) }
         Spacer(Modifier.height(16.dp))
-        val busy = s.note == ModBtHelper.InstallNote.INSTALLING
+        // no install or update while a check runs or waits: replacing the helper mid-cycle could leave Bluetooth off (critic 05.12)
+        val busy = s.note == ModBtHelper.InstallNote.INSTALLING || s.checking || s.delayedAtMs != null
         when (ModBtHelperRules.button(s.kind)) {
             HelperButton.INSTALL, HelperButton.UPDATE -> Button(
                 onClick = { ModBtHelper.install(context) },

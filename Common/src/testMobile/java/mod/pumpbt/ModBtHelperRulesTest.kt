@@ -33,6 +33,9 @@ class ModBtHelperRulesTest {
         assertEquals(Kind.WORKS, ModBtHelperRules.kind(1, 2, ours = true))
         assertEquals(Button.NONE, ModBtHelperRules.button(Kind.WORKS))
         assertEquals(Kind.UPDATE, ModBtHelperRules.kind(2, 1, ours = true))
+        // the same versionCode with other bytes: a changed helper still has to be offered
+        assertEquals(Kind.UPDATE, ModBtHelperRules.kind(1, 1, ours = true, sameContent = false))
+        assertEquals(Kind.WORKS, ModBtHelperRules.kind(1, 2, ours = true, sameContent = false))
         assertEquals(Button.UPDATE, ModBtHelperRules.button(Kind.UPDATE))
         // another signature wins over the versions: never used, only removed
         assertEquals(Kind.FOREIGN, ModBtHelperRules.kind(2, 1, ours = false))

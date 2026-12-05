@@ -126,7 +126,16 @@ internal object ModBtHelper {
         val bundled = bundledVersion(app)
         val info = installedInfo(app)
         val ours = info != null && ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))
-        val kind = ModBtHelperRules.kind(bundled, info?.let(::versionOf), ours)
+        val installedVersion = info?.let(::versionOf)
+        // the same versionCode: compare the bytes too (a changed helper whose versionCode was not raised, critic 05.12)
+        val sameContent = if (ours && bundled != null && installedVersion == bundled) {
+            val a = bundledFile(app)?.let(::sha256)
+            val b = info?.applicationInfo?.sourceDir?.let { File(it) }?.let(::sha256)
+            a == null || b == null || a == b
+        } else {
+            true
+        }
+        val kind = ModBtHelperRules.kind(bundled, installedVersion, ours, sameContent)
         val last = readFile(app).optJSONObject(K_LAST)?.let(::lastFrom)
         _state.update {
             it.copy(
@@ -182,6 +191,22 @@ internal object ModBtHelper {
             PumpBtLog.w("helper asset not copied (${t.javaClass.simpleName})")
             null
         }
+    }
+
+    /** SHA-256 (hex) of a file; null - not readable. Background thread. */
+    private fun sha256(f: File): String? = try {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun installedInfo(app: Context): PackageInfo? = try {
@@ -381,6 +406,32 @@ internal object ModBtHelper {
         }
     }
 
+    /** Bluetooth stayed off after a check: a notification whose tap opens Android's "turn Bluetooth on?" window. */
+    private fun bluetoothOffNotice(app: Context) {
+        try {
+            val nm = app.getSystemService(NotificationManager::class.java) ?: return
+            CareLinkNotifier.ensureChannel(app)
+            val tap = PendingIntent.getActivity(
+                app, NOTIFY_ID + 1,
+                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val text = app.getString(R.string.mod_bthelper_bt_still_off_text)
+            val n = NotificationCompat.Builder(app, CareLinkNotifier.CHANNEL)
+                .setSmallIcon(R.drawable.novalue)
+                .setContentTitle(app.getString(R.string.mod_bthelper_bt_still_off_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(tap)
+                .build()
+            nm.notify(NOTIFY_ID + 1, n)
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper: Bluetooth notice refused (${t.javaClass.simpleName})")
+        }
+    }
+
     private fun cancelNotice(app: Context) {
         runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(NOTIFY_ID) }
     }
@@ -513,6 +564,12 @@ internal object ModBtHelper {
             } catch (t: Throwable) {
                 PumpBtLog.w("helper: Bluetooth state not followed (${t.javaClass.simpleName})")
             }
+            // the signature again right before binding: the helper may have been replaced since the window read it (critic 05.12)
+            if (!ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))) {
+                journal(app, "helper: not used - not installed or signed with another key")
+                finish()
+                return
+            }
             val intent = Intent().setComponent(ComponentName(ModBtHelperRules.PACKAGE, ModBtHelperRules.SERVICE))
             bound = try {
                 app.bindService(intent, this, Context.BIND_AUTO_CREATE)
@@ -521,6 +578,8 @@ internal object ModBtHelper {
                 false
             }
             if (!bound) {
+                // Android asks for unbindService even after a refused bind
+                runCatching { app.unbindService(this) }
                 journal(app, "helper: not reachable (bindService refused)")
                 finish()
                 return
@@ -575,6 +634,12 @@ internal object ModBtHelper {
                 parsed?.let { p -> journal(app, ModBtHelperRules.statusLine(p) { ms -> time(ms) }) }
                 val last = LastCheck(System.currentTimeMillis(), verdict, off, on, delayed, parsed is ModBtHelperRules.Parsed.Newer)
                 runCatching { writeFile(app) { it.put(K_LAST, lastJson(last)) } }
+                // the helper turned Bluetooth off and it is not on again (its process died mid-cycle, ...): say so with
+                // Android's own "turn Bluetooth on?" window - the sensor and the pump need it (critic 05.12)
+                if (a == ModBtHelperRules.OK && !bluetoothOn(app)) {
+                    journal(app, "helper: Bluetooth is still off after the check - notice to turn it on")
+                    bluetoothOffNotice(app)
+                }
                 main.post {
                     if (bound) runCatching { app.unbindService(this) }
                     release(wake)

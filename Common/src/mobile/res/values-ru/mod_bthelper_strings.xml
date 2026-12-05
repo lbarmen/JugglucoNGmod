@@ -47,4 +47,6 @@
 
     <string name="mod_bthelper_notify_title">Помощник Bluetooth: есть обновление</string>
     <string name="mod_bthelper_notify_text">Откройте окно «Помпа», раздел «Страховка сопряжения», и нажмите «Обновить помощника».</string>
+    <string name="mod_bthelper_bt_still_off_title">Bluetooth выключен</string>
+    <string name="mod_bthelper_bt_still_off_text">После проверки Bluetooth не включился: датчик и помпа без связи. Нажмите, чтобы включить.</string>
 </resources>

@@ -34,8 +34,10 @@ import java.util.List;
 public final class RestartService extends Service {
 
     private static final String TAG = "ModBtHelper";
-    private static final String PREFS = "restarts";
+    static final String PREFS = "restarts";
     private static final String K_RECORDS = "records";
+    /** Wall-clock start of a cycle that has not ended yet (UpdateReceiver). */
+    static final String K_CYCLE_AT = "cycle_at";
 
     private static final Object LOCK = new Object();
     // process-wide: one cycle at a time, whichever binding asked
@@ -100,6 +102,9 @@ public final class RestartService extends Service {
             if (state != BluetoothAdapter.STATE_ON) return Protocol.BUSY;
             final long at = System.currentTimeMillis();
             final long t0 = SystemClock.elapsedRealtime();
+            // the cycle mark: if this process dies before enable() (an update of the helper, ...), UpdateReceiver turns
+            // Bluetooth back on after the update (critic 05.12)
+            prefs().edit().putLong(K_CYCLE_AT, at).commit();
             boolean off;
             try {
                 off = a.disable();
@@ -108,6 +113,7 @@ public final class RestartService extends Service {
                 off = false;
             }
             if (!off) {
+                prefs().edit().remove(K_CYCLE_AT).commit();
                 record(new long[]{at, 0, -1, -1, -1, Protocol.REFUSED});
                 Log.println(Log.WARN, TAG, "disable() refused");
                 return Protocol.DISABLE_REFUSED;
@@ -153,6 +159,7 @@ public final class RestartService extends Service {
             Log.println(Log.WARN, TAG, "restart cycle failed (" + t.getClass().getSimpleName() + ")");
             outcome = offAfter < 0 ? Protocol.NOT_OFF : Protocol.NOT_ON;
         }
+        prefs().edit().remove(K_CYCLE_AT).commit();
         record(new long[]{at, 1, offAfter, enable, onAfter, outcome});
         Log.println(Log.INFO, TAG, "restart: outcome " + outcome + ", off after " + offAfter + " ms, on after " + onAfter + " ms");
         synchronized (LOCK) {

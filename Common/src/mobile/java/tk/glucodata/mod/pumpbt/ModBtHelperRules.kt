@@ -63,12 +63,17 @@ internal object ModBtHelperRules {
 
     enum class Button { NONE, INSTALL, UPDATE, DELETE }
 
-    /** [bundled] - versionCode inside this APK (null - none), [installed] - of the installed helper (null - none). */
-    fun kind(bundled: Long?, installed: Long?, ours: Boolean): Kind = when {
+    /**
+     * [bundled] - versionCode inside this APK (null - none), [installed] - of the installed helper (null - none);
+     * [sameContent] - the installed APK has the same bytes as the one inside (false with the same versionCode: a changed
+     * helper whose versionCode was not raised - it still has to reach the phone, critic 05.12).
+     */
+    fun kind(bundled: Long?, installed: Long?, ours: Boolean, sameContent: Boolean = true): Kind = when {
         bundled == null -> Kind.NONE
         installed == null -> Kind.NOT_INSTALLED
         !ours -> Kind.FOREIGN
         installed < bundled -> Kind.UPDATE
+        installed == bundled && !sameContent -> Kind.UPDATE
         else -> Kind.WORKS
     }
 
