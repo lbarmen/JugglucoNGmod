@@ -212,6 +212,20 @@ class CalReminderPolicyTest {
     }
 
     @Test
+    fun freshLowAndHighCoverTheMiddle() {
+        // low and high fresh, now in the middle and steady - no medium reminder
+        val both = listOf(p(1, 8 * HOUR_MS, 5.0), p(2, 19 * HOUR_MS, 14.0))
+        assertEquals(CalDecision.Wait("nothing due"), CalReminderPolicy.choose(s, fresh, t0, 6.2, both))
+        // only one of them - the middle is still asked for
+        val lowOnly = listOf(p(1, 8 * HOUR_MS, 5.0))
+        assertEquals(CalLevel.MID, remind(CalReminderPolicy.choose(s, fresh, t0, 6.2, lowOnly)).level)
+        val highOld = listOf(p(1, 8 * HOUR_MS, 5.0), p(2, 7 * DAY_MS + MINUTE_MS, 14.0))
+        assertEquals(CalLevel.MID, remind(CalReminderPolicy.choose(s, fresh, t0, 6.2, highOld)).level)
+        // the low and high levels are still asked for on their own
+        assertEquals(CalLevel.HIGH, remind(CalReminderPolicy.choose(s, fresh, t0, 12.0, lowOnly)).level)
+    }
+
+    @Test
     fun levelOlderThanSevenDaysCountsAsMissing() {
         val points = listOf(p(1, 7 * DAY_MS + MINUTE_MS, 4.2), p(2, DAY_MS, 9.0))
         val d = remind(CalReminderPolicy.choose(s, fresh, t0, 4.6, points))

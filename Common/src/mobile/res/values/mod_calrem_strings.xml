@@ -28,13 +28,13 @@
 
     <string name="mod_calrem_settings_title">Calibration reminder</string>
     <string name="mod_calrem_entry_subtitle">When to calibrate the GS1 with a finger stick</string>
-    <string name="mod_calrem_intro">Sibionics GS1 with calibration only. Two kinds of reminders: a \"check\" when calibration is overdue (every calibration restarts the count), and a \"point on a level\" when low, medium or high glucose has no fresh calibration. Only in the daytime, with steady glucose - by the same rule as the \"Conditions optimal\" badge of the calibration window - and usually at most once a day.</string>
+    <string name="mod_calrem_intro">Sibionics GS1 with calibration only. Two kinds of reminders: a \"check\" when calibration is overdue (every calibration restarts the count), and a \"point on a level\" when low or high glucose has no fresh calibration (medium - only when at least one of them has none). Only in the daytime, with steady glucose - by the same rule as the \"Conditions optimal\" badge of the calibration window - and usually at most once a day.</string>
     <string name="mod_calrem_opt_enabled">Remind about calibration</string>
     <string name="mod_calrem_opt_check">Check after, days</string>
     <string name="mod_calrem_opt_check_hint">Days after the last calibration before one finger-stick check. A skipped \"point on a level\" repeats as often (every 3 days when off)</string>
     <string name="mod_calrem_off">off</string>
     <string name="mod_calrem_opt_level">Point on a level</string>
-    <string name="mod_calrem_opt_level_hint">Ask for a calibration at low (below %1$s), medium or high (from %2$s) glucose when that level has no fresh one</string>
+    <string name="mod_calrem_opt_level_hint">Ask for a calibration at low (below %1$s) or high (from %2$s) glucose when that level has no fresh one; at medium - only when at least one of them has none</string>
     <string name="mod_calrem_opt_window">When</string>
     <string name="mod_calrem_opt_window_hint">No reminders outside these hours. The same hour twice - all day.</string>
     <string name="mod_calrem_from">From</string>
