@@ -272,7 +272,7 @@ object CalReminderPolicy {
     /**
      * Steps 5-6, once the glucose is steady at [currentMmol] (inside the floor and ceiling): which reminder, if any.
      * The second point after a big difference first (it may break the daily limit, once); then a band with no fresh
-     * calibration; then the periodic check.
+     * calibration (the middle one not while both low and high are fresh); then the periodic check.
      */
     fun choose(
         s: CalReminderSettings,
@@ -294,8 +294,10 @@ object CalReminderPolicy {
         }
         if (nowMs - state.lastShownMs < s.minGapHours * HOUR_MS) return CalDecision.Wait("gap")
         if (s.levelPoint) {
-            val fresh = points.any { levelOf(it.fingerMmol, s) == level && nowMs - it.timeMs <= s.levelValidDays * DAY_MS }
-            if (!fresh && nowMs - state.askedMs(level) >= repeatMs(s)) {
+            fun freshOn(l: CalLevel) = points.any { levelOf(it.fingerMmol, s) == l && nowMs - it.timeMs <= s.levelValidDays * DAY_MS }
+            // fresh low and high points already set the slope: no medium one then (owner request)
+            val covered = freshOn(level) || (level == CalLevel.MID && freshOn(CalLevel.LOW) && freshOn(CalLevel.HIGH))
+            if (!covered && nowMs - state.askedMs(level) >= repeatMs(s)) {
                 return CalDecision.Remind(CalKind.LEVEL, level, daysSince)
             }
         }
