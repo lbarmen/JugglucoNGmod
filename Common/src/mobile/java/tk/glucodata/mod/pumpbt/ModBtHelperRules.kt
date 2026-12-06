@@ -224,9 +224,12 @@ internal object ModBtHelperRules {
         else -> "outcome $outcome"
     }
 
-    /** The journal line of a check (prefix `helper:`); [delayed] - the 60 s check. */
-    fun checkLine(answer: Int?, offAfterMs: Long?, onAfterMs: Long?, bonded: Boolean?, delayed: Boolean): String {
-        val what = if (delayed) "check after 60 s" else "check"
+    /**
+     * The journal line of a check (prefix `helper:`); [delayed] - the 60 s check; [label] - another name for it (the
+     * automatic restarts of step 2), null - "check" / "check after 60 s".
+     */
+    fun checkLine(answer: Int?, offAfterMs: Long?, onAfterMs: Long?, bonded: Boolean?, delayed: Boolean, label: String? = null): String {
+        val what = label ?: if (delayed) "check after 60 s" else "check"
         if (answer != OK) return "helper: $what - ${answerName(answer)}"
         val off = offAfterMs?.let { "off after $it ms" } ?: "not off within ${CHECK_TIMEOUT_MS / 1000} s"
         val on = when {
@@ -259,5 +262,237 @@ internal object ModBtHelperRules {
                         " (${s.restarts.size} recorded)"
                 }
         }
+    }
+
+    // MARK: - Step 2: the automatic restart, the daily check, the notices
+
+    /**
+     * The paired pump (bonded) connected to our GATT server, and this long after its connection it is still connected,
+     * has not encrypted the link and has asked our server nothing (the sign of
+     * [tk.glucodata.mod.pumpbt.ble.PumpLinkRules.pumpHeld]): the helper restarts Bluetooth. Android removes the bond at
+     * 30 s; the helper's "off" came 0.7-2.4 s after the request on the phone (06.12). Decision of the owner, 06.12.
+     */
+    const val AUTO_RESTART_MS = 25_000L
+
+    /**
+     * The link's wake hold from the pump's connection when the automatic restart is ready: [AUTO_RESTART_MS] and a
+     * margin; the restart takes its own hold (up to [CHECK_TIMEOUT_MS] + 20 s) before the link lets go of this one.
+     */
+    const val AUTO_WAKE_MS = AUTO_RESTART_MS + 5_000L
+
+    /** Loop guard (Claude's decision 06.12): automatic restarts not more often than this. */
+    const val AUTO_MIN_GAP_MS = 5 * 60_000L
+
+    /** This many restarts for a held pump, and it never encrypted between them: the automatic restart rests [AUTO_PAUSE_MS]. */
+    const val AUTO_LOOP_LIMIT = 3
+    const val AUTO_PAUSE_MS = 60 * 60_000L
+
+    /** "The insurance did not work" notice: not more often than this. */
+    const val FAIL_NOTICE_GAP_MS = 60 * 60_000L
+
+    /** "The helper is on line" (STATUS only, Bluetooth untouched) this often; its notice too. */
+    const val DAILY_MS = 24 * 60 * 60_000L
+
+    /** The daily check gives up waiting for the helper's answer after this long. */
+    const val DAILY_TIMEOUT_MS = 15_000L
+
+    /** Another app's server still in front of ours after its first re-check: one restart a day at most... */
+    const val FRONT_GAP_MS = DAILY_MS
+
+    /** ...and one more within this long after an app update (once per update). */
+    const val UPDATE_PENDING_MS = 10 * 60_000L
+
+    /** What started a restart cycle of the helper. */
+    enum class Mode {
+        /** "Check now". */
+        MANUAL,
+
+        /** "Insurance check in 60 s". */
+        DELAYED,
+
+        /** The pump held [AUTO_RESTART_MS] without encrypting. */
+        AUTO,
+
+        /** Another app's server in front of ours (after an app update, or once a day). */
+        FRONT,
+    }
+
+    /** The journal's name of a cycle of [mode]. */
+    fun label(mode: Mode): String = when (mode) {
+        Mode.MANUAL -> "check"
+        Mode.DELAYED -> "check after 60 s"
+        Mode.AUTO -> "auto restart"
+        Mode.FRONT -> "auto restart for the server in front"
+    }
+
+    fun automatic(mode: Mode): Boolean = mode == Mode.AUTO || mode == Mode.FRONT
+
+    /** The loop guard, kept in the helper's state file. */
+    data class AutoGuard(
+        /** Wall clock of the last automatic restart (any cause); null - none. */
+        val lastAtMs: Long? = null,
+        /** Restarts for a held pump since the pump last encrypted. */
+        val inRow: Int = 0,
+        /** The automatic restart for a held pump rests until then (wall clock); null - not resting. */
+        val pausedUntilMs: Long? = null,
+    )
+
+    /** Whether an automatic restart goes now, or why not. */
+    enum class Auto {
+        GO,
+
+        /** A pairing is under way (pairing mode or a device whose pairing the screen shows): a new pump, not ours. */
+        PAIRING,
+
+        /** The switch "Restart Bluetooth automatically" is off. */
+        SWITCH_OFF,
+
+        /** No helper installed and none seen before (or not a `mod` build): the person did not set the insurance up. */
+        NOT_INSTALLED,
+
+        /** No helper installed now, but one of ours was installed before: it was removed. */
+        HELPER_GONE,
+
+        FOREIGN,
+        BLUETOOTH_OFF,
+
+        /** A check or a restart runs or waits already. */
+        BUSY,
+
+        /** Resting after [AUTO_LOOP_LIMIT] restarts in a row (until [AutoGuard.pausedUntilMs]). */
+        PAUSED,
+
+        /** [AUTO_LOOP_LIMIT] restarts in a row and the pump never encrypted between them: the rest starts now. */
+        LOOP_STOP,
+
+        /** The last automatic restart was less than [AUTO_MIN_GAP_MS] ago. */
+        TOO_SOON,
+    }
+
+    /** ms from [atMs] to [nowMs]; null - none, or the clock went back (counts as long ago). */
+    fun since(nowMs: Long, atMs: Long?): Long? = atMs?.let { nowMs - it }?.takeIf { it >= 0 }
+
+    /** Resting now: until a time that is still ahead and not further than one rest (a clock moved forward ends it). */
+    fun resting(g: AutoGuard, nowMs: Long): Boolean {
+        val until = g.pausedUntilMs ?: return false
+        return until > nowMs && until - nowMs <= AUTO_PAUSE_MS
+    }
+
+    /**
+     * An automatic restart now? [pairing] - pairing mode or a pairing shown; [switchOn] - the page's switch;
+     * [everInstalled] - a helper of ours was seen installed before; [busy] - a check or restart runs or waits; [front] -
+     * for another app's server in front ([Mode.FRONT]): not counted by the loop guard and not stopped by its rest (it
+     * has its own daily limit, [frontRestartDue]), but kept [AUTO_MIN_GAP_MS] from any other automatic restart.
+     */
+    fun autoDecide(
+        pairing: Boolean, switchOn: Boolean, kind: Kind, everInstalled: Boolean, bluetoothOn: Boolean, busy: Boolean,
+        nowMs: Long, guard: AutoGuard, front: Boolean = false,
+    ): Auto = when {
+        pairing -> Auto.PAIRING
+        kind == Kind.NONE -> Auto.NOT_INSTALLED
+        !switchOn -> Auto.SWITCH_OFF
+        kind == Kind.NOT_INSTALLED -> if (everInstalled) Auto.HELPER_GONE else Auto.NOT_INSTALLED
+        kind == Kind.FOREIGN -> Auto.FOREIGN
+        !bluetoothOn -> Auto.BLUETOOTH_OFF
+        busy -> Auto.BUSY
+        !front && resting(guard, nowMs) -> Auto.PAUSED
+        !front && guard.inRow >= AUTO_LOOP_LIMIT -> Auto.LOOP_STOP
+        since(nowMs, guard.lastAtMs)?.let { it < AUTO_MIN_GAP_MS } == true -> Auto.TOO_SOON
+        else -> Auto.GO
+    }
+
+    /** The guard after an automatic restart began now ([front] ones are not counted in a row). */
+    fun afterAuto(g: AutoGuard, nowMs: Long, front: Boolean): AutoGuard =
+        g.copy(lastAtMs = nowMs, inRow = if (front) g.inRow else g.inRow + 1)
+
+    /** [Auto.LOOP_STOP]: the rest starts now and the count starts again. */
+    fun pauseNow(g: AutoGuard, nowMs: Long): AutoGuard = g.copy(inRow = 0, pausedUntilMs = nowMs + AUTO_PAUSE_MS)
+
+    /** The pump encrypted: the count starts again and a rest ends (the pump comes through again). */
+    fun afterEncryption(g: AutoGuard): AutoGuard = g.copy(inRow = 0, pausedUntilMs = null)
+
+    /** Why the insurance did not work, for the notice. */
+    enum class Fail { HELPER_GONE, FOREIGN, REFUSED, NO_ANSWER, NOT_OFF, NO_BLUETOOTH }
+
+    /** A skipped automatic restart that deserves the notice: the helper was removed or is not ours. */
+    fun failOf(auto: Auto): Fail? = when (auto) {
+        Auto.HELPER_GONE -> Fail.HELPER_GONE
+        Auto.FOREIGN -> Fail.FOREIGN
+        else -> null
+    }
+
+    /**
+     * A finished automatic restart that deserves the notice. Not: done (with or without the bond), Bluetooth not on
+     * again (the notice of step 1 with Android's "turn Bluetooth on?" window goes instead), Bluetooth was busy or off.
+     */
+    fun failOf(v: Verdict): Fail? = when (v) {
+        Verdict.NOT_OFF -> Fail.NOT_OFF
+        Verdict.REFUSED -> Fail.REFUSED
+        Verdict.NO_ANSWER -> Fail.NO_ANSWER
+        Verdict.NOT_OURS -> Fail.FOREIGN
+        Verdict.NO_BLUETOOTH -> Fail.NO_BLUETOOTH
+        Verdict.OK, Verdict.OK_NO_PUMP, Verdict.OK_BOND_LOST, Verdict.NOT_ON, Verdict.BUSY, Verdict.WAS_OFF -> null
+    }
+
+    /** A notice told last at [lastAtMs] may be told again now: never told, the clock went back, or [gapMs] passed. */
+    fun noticeDue(lastAtMs: Long?, nowMs: Long, gapMs: Long): Boolean = since(nowMs, lastAtMs)?.let { it >= gapMs } ?: true
+
+    /** The daily "helper on line" check: an installed helper (ours or not - not ours is told) and a day since the last. */
+    fun dailyDue(kind: Kind, lastAtMs: Long?, nowMs: Long): Boolean =
+        (kind == Kind.WORKS || kind == Kind.UPDATE || kind == Kind.FOREIGN) && noticeDue(lastAtMs, nowMs, DAILY_MS)
+
+    /** The daily check passed: our helper answered STATUS (a newer format also counts - it answered). */
+    fun dailyAnswered(answer: Int?, parsed: Parsed?): Boolean = answer == OK && parsed != null && parsed !is Parsed.Broken
+
+    /** The journal line of the daily check; [batteryFree] - the helper is exempt from battery optimization (null - not known). */
+    fun dailyLine(answer: Int?, parsed: Parsed?, batteryFree: Boolean?): String {
+        val battery = when (batteryFree) {
+            true -> "battery unrestricted"
+            false -> "battery restricted"
+            null -> "battery not known"
+        }
+        if (!dailyAnswered(answer, parsed)) {
+            val why = if (answer == OK) "its status not readable" else answerName(answer)
+            return "helper: daily check - NOT answered ($why), $battery"
+        }
+        return when (parsed) {
+            is Parsed.Ok -> "helper: daily check - answered, version ${parsed.status.version}, $battery"
+            is Parsed.Newer -> "helper: daily check - answered with a newer status format ${parsed.format} (update JugglucoNGmod), $battery"
+            else -> "helper: daily check - answered, $battery"
+        }
+    }
+
+    /** "Just updated" for the front restart: an app update less than [UPDATE_PENDING_MS] ago. */
+    fun updatedRecently(updatedAtMs: Long?, nowMs: Long): Boolean = since(nowMs, updatedAtMs)?.let { it < UPDATE_PENDING_MS } == true
+
+    /** Another app's server still in front: a restart for it is due - once per app update, otherwise once a day. */
+    fun frontRestartDue(updatedRecently: Boolean, lastFrontAtMs: Long?, nowMs: Long): Boolean =
+        updatedRecently || noticeDue(lastFrontAtMs, nowMs, FRONT_GAP_MS)
+
+    /**
+     * The journal line of an automatic restart's decision: [sinceConnectedMs] - since the pump connected (null - not a
+     * held pump: the server in front or a trial command); [time] - wall clock to text.
+     */
+    fun autoLine(auto: Auto, mode: Mode, sinceConnectedMs: Long?, guard: AutoGuard, nowMs: Long, time: (Long) -> String): String {
+        val cause = when {
+            mode == Mode.FRONT -> "another app's server still lies in front of ours"
+            sinceConnectedMs != null -> "the pump has been connected ${sinceConnectedMs / 100 / 10.0} s without encrypting or asking our server anything"
+            else -> "asked by a trial command"
+        }
+        if (auto == Auto.GO) return "helper: ${label(mode)} - $cause: the helper turns Bluetooth off and on"
+        val why = when (auto) {
+            Auto.GO -> ""
+            Auto.PAIRING -> "a pairing is under way"
+            Auto.SWITCH_OFF -> "switched off on the page Pairing insurance"
+            Auto.NOT_INSTALLED -> "no helper installed"
+            Auto.HELPER_GONE -> "the helper was removed"
+            Auto.FOREIGN -> "the helper is signed with another key"
+            Auto.BLUETOOTH_OFF -> "Bluetooth is off or turning off"
+            Auto.BUSY -> "a check or a restart runs already"
+            Auto.PAUSED -> "resting until ${guard.pausedUntilMs?.let(time) ?: "?"} after $AUTO_LOOP_LIMIT restarts the pump did not come through"
+            Auto.LOOP_STOP -> "$AUTO_LOOP_LIMIT restarts in a row and the pump never encrypted between them - resting ${AUTO_PAUSE_MS / 60_000} min"
+            Auto.TOO_SOON -> "the last one was ${(since(nowMs, guard.lastAtMs) ?: 0L) / 1000} s ago (not more often than every ${AUTO_MIN_GAP_MS / 60_000} min)"
+        }
+        return "helper: ${label(mode)} not done - $cause, but $why"
     }
 }

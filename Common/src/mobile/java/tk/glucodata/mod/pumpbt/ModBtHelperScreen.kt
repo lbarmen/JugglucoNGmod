@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,7 @@ import tk.glucodata.mod.pumpbt.ModBtHelperRules.Verdict
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.symbols.Symbols
 import java.util.Locale
 
@@ -76,7 +79,8 @@ internal fun ModBtHelperSection(onOpen: () -> Unit) {
 @Composable
 private fun shortText(s: ModBtHelper.State): String = when (s.kind) {
     Kind.NOT_INSTALLED, Kind.NONE -> stringResource(R.string.mod_bthelper_short_not_installed)
-    Kind.WORKS -> stringResource(R.string.mod_bthelper_short_works, s.installed ?: 0L)
+    Kind.WORKS -> if (s.batteryFree == false) stringResource(R.string.mod_bthelper_short_works_restricted)
+    else stringResource(R.string.mod_bthelper_short_works, s.installed ?: 0L)
     Kind.UPDATE -> stringResource(R.string.mod_bthelper_short_update)
     Kind.FOREIGN -> stringResource(R.string.mod_bthelper_short_foreign)
 }
@@ -122,26 +126,49 @@ internal fun ModBtHelperPage(onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val primary = MaterialTheme.colorScheme.primary
+        val error = MaterialTheme.colorScheme.error
         val rows = buildList {
             add(
-                if (s.installed != null) stringResource(R.string.mod_bthelper_installed, s.installed!!)
-                else stringResource(R.string.mod_bthelper_not_installed),
+                StateRow(
+                    if (s.installed != null) stringResource(R.string.mod_bthelper_installed, s.installed!!)
+                    else stringResource(R.string.mod_bthelper_not_installed),
+                    Symbols.ShieldFilled, primary,
+                ),
             )
             if (s.installed != null) {
-                add(stringResource(if (s.ours) R.string.mod_bthelper_signature_ours else R.string.mod_bthelper_signature_foreign))
+                add(
+                    StateRow(
+                        stringResource(if (s.ours) R.string.mod_bthelper_signature_ours else R.string.mod_bthelper_signature_foreign),
+                        Symbols.VerifiedUserFilled, if (s.ours) primary else error,
+                    ),
+                )
             }
-            s.bundled?.let { add(stringResource(R.string.mod_bthelper_bundled, it)) }
+            s.bundled?.let { add(StateRow(stringResource(R.string.mod_bthelper_bundled, it), Symbols.SystemUpdateFilled, primary)) }
+            // step 2: the helper's battery state; restricted - its app page in the settings (Battery → Unrestricted)
+            if (ModBtHelperRules.installedOurs(s.kind)) when (s.batteryFree) {
+                true -> add(StateRow(stringResource(R.string.mod_bthelper_battery_free), Symbols.BatterySaverFilled, primary))
+                false -> add(
+                    StateRow(
+                        stringResource(R.string.mod_bthelper_battery_restricted), Symbols.BatterySaverFilled, error,
+                        subtitle = stringResource(R.string.mod_bthelper_battery_hint),
+                        onClick = { ModBtHelper.openHelperSettings(context) },
+                    ),
+                )
+                null -> {}
+            }
         }
+        val chevron: @Composable () -> Unit = { Chevron() }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            rows.forEachIndexed { i, text ->
+            rows.forEachIndexed { i, r ->
                 SettingsItem(
-                    title = text,
-                    icon = when (i) {
-                        0 -> Symbols.ShieldFilled
-                        else -> if (s.installed != null && i == 1) Symbols.VerifiedUserFilled else Symbols.SystemUpdateFilled
-                    },
-                    iconTint = if (s.installed != null && i == 1 && !s.ours) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    title = r.title,
+                    subtitle = r.subtitle,
+                    icon = r.icon,
+                    iconTint = r.tint,
                     position = btPosition(i, rows.size),
+                    onClick = r.onClick,
+                    trailingContent = if (r.onClick != null) chevron else null,
                 )
             }
         }
@@ -194,9 +221,73 @@ internal fun ModBtHelperPage(onBack: () -> Unit) {
                 color = if (s.lastCheck?.verdict.let { it == null || it == Verdict.OK || it == Verdict.OK_NO_PUMP }) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.error,
             )
+            // step 2: the automatic restart - its switch and its last result
+            Spacer(Modifier.height(16.dp))
+            SettingsSwitchItem(
+                title = stringResource(R.string.mod_bthelper_auto_title),
+                subtitle = s.restingUntilMs?.let { stringResource(R.string.mod_bthelper_auto_resting, ModBtHelper.time(it)) }
+                    ?: stringResource(R.string.mod_bthelper_auto_sub),
+                checked = s.autoOn,
+                onCheckedChange = { ModBtHelper.setAuto(context, it) },
+                icon = Symbols.AutorenewFilled,
+                position = CardPosition.SINGLE,
+            )
+            Spacer(Modifier.height(8.dp))
+            val auto = s.lastAuto
+            Text(
+                autoText(auto),
+                Modifier.padding(start = 4.dp, end = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (auto == null || autoWorked(auto)) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
+
+/** One row of the page's state group; [onClick] - the row opens something (a chevron then). */
+private class StateRow(
+    val title: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val subtitle: String? = null,
+    val onClick: (() -> Unit)? = null,
+)
+
+private fun autoWorked(l: ModBtHelper.LastAuto): Boolean =
+    !l.loopStop && l.fail == null && (l.verdict == Verdict.OK || l.verdict == Verdict.OK_NO_PUMP)
+
+/** "Last automatic: <time>, <result>" or "none yet". */
+@Composable
+private fun autoText(l: ModBtHelper.LastAuto?): String {
+    if (l == null) return stringResource(R.string.mod_bthelper_auto_none)
+    val fail = l.fail
+    val result = when {
+        l.loopStop -> stringResource(R.string.mod_bthelper_auto_r_rest)
+        fail != null -> stringResource(R.string.mod_bthelper_auto_r_failed, failShort(fail))
+        else -> when (l.verdict) {
+            Verdict.OK -> stringResource(R.string.mod_bthelper_auto_r_ok)
+            Verdict.OK_NO_PUMP -> stringResource(R.string.mod_bthelper_auto_r_ok_no_pump)
+            Verdict.OK_BOND_LOST -> stringResource(R.string.mod_bthelper_auto_r_bond_lost)
+            Verdict.NOT_ON -> stringResource(R.string.mod_bthelper_auto_r_not_on)
+            Verdict.BUSY -> stringResource(R.string.mod_bthelper_auto_r_busy)
+            Verdict.WAS_OFF -> stringResource(R.string.mod_bthelper_auto_r_was_off)
+            else -> stringResource(R.string.mod_bthelper_auto_r_failed, "?")
+        }
+    }
+    return stringResource(R.string.mod_bthelper_auto_last, ModBtHelper.time(l.atMs), result)
+}
+
+@Composable
+private fun failShort(f: ModBtHelperRules.Fail): String = stringResource(
+    when (f) {
+        ModBtHelperRules.Fail.HELPER_GONE -> R.string.mod_bthelper_fail_gone
+        ModBtHelperRules.Fail.FOREIGN -> R.string.mod_bthelper_fail_foreign
+        ModBtHelperRules.Fail.REFUSED -> R.string.mod_bthelper_fail_refused
+        ModBtHelperRules.Fail.NO_ANSWER -> R.string.mod_bthelper_fail_no_answer
+        ModBtHelperRules.Fail.NOT_OFF -> R.string.mod_bthelper_fail_not_off
+        ModBtHelperRules.Fail.NO_BLUETOOTH -> R.string.mod_bthelper_fail_no_bluetooth
+    },
+)
 
 @Composable
 private fun noteText(s: ModBtHelper.State): String? = when (s.note) {
