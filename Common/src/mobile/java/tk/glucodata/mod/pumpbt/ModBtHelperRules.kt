@@ -280,8 +280,25 @@ internal object ModBtHelperRules {
      */
     const val AUTO_WAKE_MS = AUTO_RESTART_MS + 5_000L
 
-    /** Loop guard (Claude's decision 06.12): automatic restarts not more often than this. */
-    const val AUTO_MIN_GAP_MS = 5 * 60_000L
+    /** Android erases the pairing of a bonded device that has not encrypted this long after connecting. */
+    const val BOND_ERASE_MS = 30_000L
+
+    /**
+     * The helper is bound in advance this long after the paired pump's connection when the pump has not secured the
+     * link yet (a normal connection secures it within seconds): its process is up by [AUTO_RESTART_MS], so the restart
+     * does not wait for a cold start of the helper (critic of step 2, 06.12).
+     */
+    const val PREBIND_AT_MS = 15_000L
+
+    /** A binding in advance is let go after this long at the latest (the window ends at [BOND_ERASE_MS]). */
+    const val PREBIND_LIMIT_MS = BOND_ERASE_MS - PREBIND_AT_MS + 5_000L
+
+    /**
+     * Loop guard (Claude's decision 06.12, after the critic of step 2): automatic restarts not more often than this.
+     * 60 s, not 5 min: the pump comes back 3-56 s after a restart, and a second hang within 5 min left to run into
+     * Android's 30 s would erase the pairing for sure. Loops are still stopped by [AUTO_LOOP_LIMIT] in a row → [AUTO_PAUSE_MS].
+     */
+    const val AUTO_MIN_GAP_MS = 60_000L
 
     /** This many restarts for a held pump, and it never encrypted between them: the automatic restart rests [AUTO_PAUSE_MS]. */
     const val AUTO_LOOP_LIMIT = 3
@@ -405,6 +422,27 @@ internal object ModBtHelperRules {
     fun afterAuto(g: AutoGuard, nowMs: Long, front: Boolean): AutoGuard =
         g.copy(lastAtMs = nowMs, inRow = if (front) g.inRow else g.inRow + 1)
 
+    /**
+     * The guard after a [Auto.GO]: counted only when the cycle really [started] (a check that runs already refuses
+     * it - then nothing changes, critic of step 2).
+     */
+    fun afterAttempt(g: AutoGuard, nowMs: Long, front: Boolean, started: Boolean): AutoGuard =
+        if (started) afterAuto(g, nowMs, front) else g
+
+    /**
+     * When the link checks the paired pump for the automatic restart, ms from now; null - not at all: [sinceConnectedMs]
+     * is [BOND_ERASE_MS] or more (a connection time left over from a closed server, or too late to help).
+     */
+    fun autoCheckDelay(sinceConnectedMs: Long): Long? =
+        if (sinceConnectedMs >= BOND_ERASE_MS) null else (AUTO_RESTART_MS - sinceConnectedMs).coerceAtLeast(0L)
+
+    /** When the helper is bound in advance, ms from now; null - not (the restart's own moment is here already). */
+    fun prebindDelay(sinceConnectedMs: Long): Long? =
+        if (sinceConnectedMs >= AUTO_RESTART_MS) null else (PREBIND_AT_MS - sinceConnectedMs).coerceAtLeast(0L)
+
+    /** Another app's server in front gets its restart with our helper installed and the switch on (resting or not). */
+    fun frontReady(kind: Kind, switchOn: Boolean): Boolean = installedOurs(kind) && switchOn
+
     /** [Auto.LOOP_STOP]: the rest starts now and the count starts again. */
     fun pauseNow(g: AutoGuard, nowMs: Long): AutoGuard = g.copy(inRow = 0, pausedUntilMs = nowMs + AUTO_PAUSE_MS)
 
@@ -439,7 +477,10 @@ internal object ModBtHelperRules {
 
     /** The daily "helper on line" check: an installed helper (ours or not - not ours is told) and a day since the last. */
     fun dailyDue(kind: Kind, lastAtMs: Long?, nowMs: Long): Boolean =
-        (kind == Kind.WORKS || kind == Kind.UPDATE || kind == Kind.FOREIGN) && noticeDue(lastAtMs, nowMs, DAILY_MS)
+        (kind == Kind.WORKS || kind == Kind.UPDATE || kind == Kind.FOREIGN) && dailyTimeDue(lastAtMs, nowMs)
+
+    /** The watchdog's first question, before anything is read about the helper: a day since the last daily check. */
+    fun dailyTimeDue(lastAtMs: Long?, nowMs: Long): Boolean = noticeDue(lastAtMs, nowMs, DAILY_MS)
 
     /** The daily check passed: our helper answered STATUS (a newer format also counts - it answered). */
     fun dailyAnswered(answer: Int?, parsed: Parsed?): Boolean = answer == OK && parsed != null && parsed !is Parsed.Broken
@@ -476,7 +517,7 @@ internal object ModBtHelperRules {
     fun autoLine(auto: Auto, mode: Mode, sinceConnectedMs: Long?, guard: AutoGuard, nowMs: Long, time: (Long) -> String): String {
         val cause = when {
             mode == Mode.FRONT -> "another app's server still lies in front of ours"
-            sinceConnectedMs != null -> "the pump has been connected ${sinceConnectedMs / 100 / 10.0} s without encrypting or asking our server anything"
+            sinceConnectedMs != null -> "the pump has not secured the link (no encryption, no SAKE subscription) $sinceConnectedMs ms after connecting"
             else -> "asked by a trial command"
         }
         if (auto == Auto.GO) return "helper: ${label(mode)} - $cause: the helper turns Bluetooth off and on"
@@ -491,8 +532,19 @@ internal object ModBtHelperRules {
             Auto.BUSY -> "a check or a restart runs already"
             Auto.PAUSED -> "resting until ${guard.pausedUntilMs?.let(time) ?: "?"} after $AUTO_LOOP_LIMIT restarts the pump did not come through"
             Auto.LOOP_STOP -> "$AUTO_LOOP_LIMIT restarts in a row and the pump never encrypted between them - resting ${AUTO_PAUSE_MS / 60_000} min"
-            Auto.TOO_SOON -> "the last one was ${(since(nowMs, guard.lastAtMs) ?: 0L) / 1000} s ago (not more often than every ${AUTO_MIN_GAP_MS / 60_000} min)"
+            Auto.TOO_SOON -> "the last one was ${(since(nowMs, guard.lastAtMs) ?: 0L) / 1000} s ago (not more often than every ${AUTO_MIN_GAP_MS / 1000} s)"
         }
         return "helper: ${label(mode)} not done - $cause, but $why"
     }
+
+    /**
+     * The timing line of an automatic restart for a held pump, all from the pump's connection: [toRequestMs] - until
+     * RESTART was sent to the helper (null - never sent), [toOffMs] - until Bluetooth was off (null - not seen);
+     * [prebound] - the helper was bound in advance ([PREBIND_AT_MS]).
+     */
+    fun timingLine(mode: Mode, toRequestMs: Long?, toOffMs: Long?, prebound: Boolean): String =
+        "helper: ${label(mode)} - from the pump's connection: " +
+            (toRequestMs?.let { "the helper asked after $it ms" } ?: "the helper never asked") + ", " +
+            (toOffMs?.let { "Bluetooth off after $it ms" } ?: "Bluetooth not seen off") +
+            " (Android erases the pairing at $BOND_ERASE_MS ms; helper " + (if (prebound) "bound in advance" else "bound at the restart") + ")"
 }

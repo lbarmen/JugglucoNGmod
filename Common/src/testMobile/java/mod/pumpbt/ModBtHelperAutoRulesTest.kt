@@ -64,14 +64,70 @@ class ModBtHelperAutoRulesTest {
     }
 
     @Test
-    fun notMoreOftenThanEveryFiveMinutes() {
-        val g = AutoGuard(lastAtMs = now - 4 * min, inRow = 1)
+    fun notMoreOftenThanEverySixtySeconds() {
+        assertEquals(60_000L, ModBtHelperRules.AUTO_MIN_GAP_MS)
+        val g = AutoGuard(lastAtMs = now - 59_000L, inRow = 1)
         assertEquals(Auto.TOO_SOON, decide(guard = g))
-        assertEquals(Auto.GO, decide(guard = g.copy(lastAtMs = now - 5 * min)))
+        assertEquals(Auto.GO, decide(guard = g.copy(lastAtMs = now - 60_000L)))
+        // the pump came back 56 s after a restart (the slowest seen) and hung again within 5 min: restarted again
+        assertEquals(Auto.GO, decide(guard = g.copy(lastAtMs = now - 56_000L - ModBtHelperRules.AUTO_RESTART_MS)))
         // the clock went back: counts as long ago
         assertEquals(Auto.GO, decide(guard = g.copy(lastAtMs = now + 10 * min)))
         // the server in front keeps the gap too
         assertEquals(Auto.TOO_SOON, decide(guard = g, front = true))
+    }
+
+    @Test
+    fun threeInARowAMinuteApartStillRest() {
+        var g = AutoGuard()
+        var t = now
+        repeat(3) {
+            assertEquals(Auto.GO, decide(guard = g, at = t))
+            g = ModBtHelperRules.afterAuto(g, t, front = false)
+            t += min
+        }
+        assertEquals(Auto.LOOP_STOP, decide(guard = g, at = t))
+    }
+
+    @Test
+    fun aRefusedStartIsNotCounted() {
+        val g = AutoGuard(lastAtMs = now - 10 * min, inRow = 2)
+        // a check ran already: the cycle did not start - nothing changes, the next held pump still gets its restart
+        assertEquals(g, ModBtHelperRules.afterAttempt(g, now, front = false, started = false))
+        val started = ModBtHelperRules.afterAttempt(g, now, front = false, started = true)
+        assertEquals(3, started.inRow)
+        assertEquals(now, started.lastAtMs)
+        assertEquals(2, ModBtHelperRules.afterAttempt(g, now, front = true, started = true).inRow)
+    }
+
+    @Test
+    fun theCheckIsArmedOnlyWithinAndroidsThirtySeconds() {
+        assertEquals(25_000L, ModBtHelperRules.autoCheckDelay(0L))
+        assertEquals(1_000L, ModBtHelperRules.autoCheckDelay(24_000L))
+        // a repeated "connected" past 25 s: at once
+        assertEquals(0L, ModBtHelperRules.autoCheckDelay(27_000L))
+        // a connection time left over from a closed server (or too late to help): nothing armed
+        assertNull(ModBtHelperRules.autoCheckDelay(30_000L))
+        assertNull(ModBtHelperRules.autoCheckDelay(10 * min))
+    }
+
+    @Test
+    fun theHelperIsBoundInAdvanceBeforeTheRestart() {
+        assertTrue(ModBtHelperRules.PREBIND_AT_MS < ModBtHelperRules.AUTO_RESTART_MS)
+        assertTrue(ModBtHelperRules.PREBIND_AT_MS + ModBtHelperRules.PREBIND_LIMIT_MS > ModBtHelperRules.BOND_ERASE_MS)
+        assertEquals(15_000L, ModBtHelperRules.prebindDelay(0L))
+        assertEquals(0L, ModBtHelperRules.prebindDelay(20_000L))
+        assertNull(ModBtHelperRules.prebindDelay(25_000L))
+    }
+
+    @Test
+    fun theServerInFrontNeedsOurHelperAndTheSwitchNotTheRest() {
+        assertTrue(ModBtHelperRules.frontReady(Kind.WORKS, true))
+        assertTrue(ModBtHelperRules.frontReady(Kind.UPDATE, true))
+        assertFalse(ModBtHelperRules.frontReady(Kind.WORKS, false))
+        assertFalse(ModBtHelperRules.frontReady(Kind.FOREIGN, true))
+        assertFalse(ModBtHelperRules.frontReady(Kind.NOT_INSTALLED, true))
+        assertFalse(ModBtHelperRules.frontReady(Kind.NONE, true))
     }
 
     @Test
@@ -100,7 +156,7 @@ class ModBtHelperAutoRulesTest {
         assertEquals(2, g.inRow)
         val after = ModBtHelperRules.afterEncryption(g)
         assertEquals(0, after.inRow)
-        assertEquals("the last time stays for the 5 min gap", now - 10 * min, after.lastAtMs)
+        assertEquals("the last time stays for the gap", now - 10 * min, after.lastAtMs)
         val resting = ModBtHelperRules.pauseNow(g, now)
         assertNull(ModBtHelperRules.afterEncryption(resting).pausedUntilMs)
         assertEquals(Auto.GO, decide(guard = ModBtHelperRules.afterEncryption(resting), at = now + 6 * min))
@@ -160,6 +216,11 @@ class ModBtHelperAutoRulesTest {
         assertTrue(ModBtHelperRules.dailyDue(Kind.FOREIGN, null, now))
         assertFalse(ModBtHelperRules.dailyDue(Kind.NOT_INSTALLED, null, now))
         assertFalse(ModBtHelperRules.dailyDue(Kind.NONE, null, now))
+        // the watchdog's first question needs no helper read: only the time
+        assertTrue(ModBtHelperRules.dailyTimeDue(null, now))
+        assertFalse(ModBtHelperRules.dailyTimeDue(now - 5 * min, now))
+        assertTrue(ModBtHelperRules.dailyTimeDue(now - day, now))
+        assertTrue("clock went back", ModBtHelperRules.dailyTimeDue(now + min, now))
     }
 
     @Test
@@ -199,12 +260,22 @@ class ModBtHelperAutoRulesTest {
     fun journalLinesNameTheSecondAndTheReason() {
         val go = ModBtHelperRules.autoLine(Auto.GO, Mode.AUTO, 25_034L, AutoGuard(), now) { "t" }
         assertEquals(
-            "helper: auto restart - the pump has been connected 25.0 s without encrypting or asking our server anything: " +
-                "the helper turns Bluetooth off and on",
+            "helper: auto restart - the pump has not secured the link (no encryption, no SAKE subscription) 25034 ms " +
+                "after connecting: the helper turns Bluetooth off and on",
             go,
         )
-        val soon = ModBtHelperRules.autoLine(Auto.TOO_SOON, Mode.AUTO, 25_000L, AutoGuard(lastAtMs = now - 90_000L), now) { "t" }
-        assertTrue(soon, soon.startsWith("helper: auto restart not done - ") && soon.contains("90 s ago"))
+        val soon = ModBtHelperRules.autoLine(Auto.TOO_SOON, Mode.AUTO, 25_000L, AutoGuard(lastAtMs = now - 40_000L), now) { "t" }
+        assertTrue(soon, soon.startsWith("helper: auto restart not done - ") && soon.contains("40 s ago") && soon.contains("every 60 s"))
+        assertEquals(
+            "helper: auto restart - from the pump's connection: the helper asked after 25040 ms, Bluetooth off after 26100 ms " +
+                "(Android erases the pairing at 30000 ms; helper bound in advance)",
+            ModBtHelperRules.timingLine(Mode.AUTO, 25_040L, 26_100L, prebound = true),
+        )
+        assertEquals(
+            "helper: auto restart - from the pump's connection: the helper never asked, Bluetooth not seen off " +
+                "(Android erases the pairing at 30000 ms; helper bound at the restart)",
+            ModBtHelperRules.timingLine(Mode.AUTO, null, null, prebound = false),
+        )
         val rest = ModBtHelperRules.autoLine(Auto.PAUSED, Mode.AUTO, 25_000L, AutoGuard(pausedUntilMs = now + min), now) { "12:34:00" }
         assertTrue(rest, rest.contains("resting until 12:34:00"))
         assertTrue(ModBtHelperRules.autoLine(Auto.PAIRING, Mode.AUTO, 25_000L, AutoGuard(), now) { "t" }.contains("pairing"))
