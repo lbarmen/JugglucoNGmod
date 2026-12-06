@@ -85,6 +85,23 @@
             android:name="tk.glucodata.mod.watch.ModWatchStarter"
             android:authorities="${applicationId}.mod-watch"
             android:exported="false" />
+        <!-- Calibration reminder starter: on every process start (after Application.onCreate) starts the check on each
+             new reading. Not exported: nobody queries it. -->
+        <provider
+            android:name="tk.glucodata.mod.calreminder.ModCalReminderStarter"
+            android:authorities="${applicationId}.mod-calreminder"
+            android:exported="false" />
+        <!-- Calibration reminder: its buttons ("Later", "Not today") and its swipe - only our own PendingIntents. -->
+        <receiver
+            android:name="tk.glucodata.mod.calreminder.CalReminderReceiver"
+            android:exported="false" />
+        <!-- Calibration reminder settings: opened from our row under "Pump" in upstream's settings and from the
+             reminder's "Settings" button - all of this app. Not exported. -->
+        <activity
+            android:name="tk.glucodata.mod.calreminder.CalReminderSettingsActivity"
+            android:exported="false"
+            android:label="@string/mod_calrem_settings_title"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
         <!-- Widget "JugglucoNGmod": redrawn on upstream's in-package "new reading" broadcast (they send it to every
              receiver of the package), on the system's widget update and by our own explicit "N min ago" alarm.
              Not exported: the system's widget service and this app reach it anyway, other apps cannot fake a reading. -->
