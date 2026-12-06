@@ -484,6 +484,12 @@ class PumpBtWatchdogReceiver : BroadcastReceiver() {
         } catch (t: Throwable) {
             PumpBtLog.w("pump watchdog failed (${t.javaClass.simpleName})")
         }
+        // pairing insurance (step 2): once a day "is the helper on line" - STATUS only, in the background
+        try {
+            if (PumpSourceSwitch.bluetoothOn(context)) ModBtHelper.dailyCheck(context)
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper daily check failed (${t.javaClass.simpleName})")
+        }
     }
 }
 
@@ -503,8 +509,10 @@ class PumpBtUpdateReceiver : BroadcastReceiver() {
         } catch (t: Throwable) {
             PumpBtLog.w("pump start after the update failed (${t.javaClass.simpleName})")
         }
-        // pairing insurance: a newer Bluetooth helper inside this update - one notice per version (also with the source off)
+        // pairing insurance: a newer Bluetooth helper inside this update - one notice per version (also with the source off);
+        // step 2: another app's server in front of ours after the update gets one restart even within the day
         try {
+            ModBtHelper.appUpdated(context)
             ModBtHelper.checkUpdate(context)
         } catch (t: Throwable) {
             PumpBtLog.w("helper update check after the update failed (${t.javaClass.simpleName})")

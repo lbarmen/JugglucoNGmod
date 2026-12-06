@@ -25,6 +25,7 @@ import tk.glucodata.mod.carelink.CareLinkClock
 import tk.glucodata.mod.carelink.CareLinkNotifier
 import tk.glucodata.mod.carelink.CareLinkStateStore
 import tk.glucodata.mod.pumpbt.BackfillState
+import tk.glucodata.mod.pumpbt.ModBtHelper
 import tk.glucodata.mod.pumpbt.PumpBtHistoryStore
 import tk.glucodata.mod.pumpbt.PumpBtSource
 import tk.glucodata.mod.pumpbt.PumpHistoryMemory
@@ -74,7 +75,11 @@ import kotlin.math.roundToLong
  * Commands (`--es cmd <name> [--es arg <numbers separated by : or ,>]`):
  *   reset, on, off, clock <+-minutes>, old, bolus[:U[:g]], bolus-run[:U], bolus-done[:U], basal[:U/h],
  *   temp[:U/h[:min]], temp-pct[:%[:min]], temp-end, stop, resume, iob[:U], drift[:minutes], cycle, repeat,
- *   slow[:seconds], nodata, state, check <key=value,...> (CHECK-OK / CHECK-FAILED; README of the scenarios).
+ *   slow[:seconds], nodata, state, check <key=value,...> (CHECK-OK / CHECK-FAILED; README of the scenarios);
+ *   pairing insurance (step 2): helper-auto[:reset|skip] (the automatic restart as at 25 s of a held pump, with the
+ *   loop guard; reset - the guard emptied first, skip - the last restart moved 5 min back),
+ *   helper-daily (the daily "helper on line" check now), helper-update (the restart for another app's server in front,
+ *   as after an app update) - their results are `helper:` lines in the link journal and logcat.
  * android.util.Log.println, not Log.i: upstream's R8 rules (Common/proguard-rules.log) strip Log.i/w/d/v in release
  * builds, `mod` included.
  */
@@ -209,6 +214,21 @@ object PumpBtTrialEntry {
             }
             "state" -> "state: " + summary(app)
             "check" -> check(app, arg)
+            // pairing insurance, step 2 (the Bluetooth helper): the results are `helper:` lines of the link journal and logcat
+            "helper-auto" -> {
+                if (arg.isNotEmpty() && arg != "reset" && arg != "skip") throw IllegalArgumentException("helper-auto: arg reset or skip (or none)")
+                ModBtHelper.autoForTrial(app, arg)
+                "helper-auto${if (arg.isEmpty()) "" else " $arg"}: asked as at 25 s of a held pump (loop guard included), " +
+                    "result in the journal and logcat (tag ModPumpBt)"
+            }
+            "helper-daily" -> {
+                ModBtHelper.dailyCheck(app, force = true)
+                "helper-daily: the daily helper check runs now, result in the journal and logcat (tag ModPumpBt)"
+            }
+            "helper-update" -> withContext(Dispatchers.Main) {
+                ModBtHelper.frontRestartForTrial(app)
+                "helper-update: as after an app update with another app's server in front, result in the journal and logcat (tag ModPumpBt)"
+            }
             else -> throw IllegalArgumentException("unknown command '$cmd'")
         }
     }

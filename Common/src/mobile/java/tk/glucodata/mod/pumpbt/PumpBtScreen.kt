@@ -177,6 +177,14 @@ internal fun PumpBtScreen(
         lastStep = step
     }
     BackHandler(enabled = page != PumpBtPage.MAIN) { page = PumpBtPage.MAIN }
+    // a notice of the pairing insurance asked for its page
+    val insuranceAsked by ModBtHelper.openInsurance.collectAsStateWithLifecycle()
+    LaunchedEffect(insuranceAsked) {
+        if (insuranceAsked) {
+            page = PumpBtPage.INSURANCE
+            ModBtHelper.openInsurance.value = false
+        }
+    }
     // one clock for the data ages and the wait, moving while the window is on screen (critic G2, C-1)
     val lifecycleOwner = LocalLifecycleOwner.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

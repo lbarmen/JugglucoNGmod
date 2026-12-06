@@ -33,7 +33,9 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import tk.glucodata.R
 import tk.glucodata.mod.carelink.CareLinkNotifier
+import tk.glucodata.mod.pumpbt.ModBtHelperRules.Auto
 import tk.glucodata.mod.pumpbt.ModBtHelperRules.Kind
+import tk.glucodata.mod.pumpbt.ModBtHelperRules.Mode
 import tk.glucodata.mod.pumpbt.ModBtHelperRules.Verdict
 import java.io.File
 import java.security.MessageDigest
@@ -60,6 +62,19 @@ import java.util.concurrent.Executors
  *   later under this app's partial wake lock.
  * - Update notice: at the process start ([ModPumpStarter]) and after an app update ([PumpBtUpdateReceiver]): an
  *   installed helper of ours older than the one inside - one ordinary notification per new version.
+ *
+ * Step 2 (decision of the owner 06.12):
+ * - Automatic restart: the link ([tk.glucodata.mod.pumpbt.ble.PumpLink]) calls [autoRestart] when the paired pump is
+ *   still held [ModBtHelperRules.AUTO_RESTART_MS] after its connection; the same cycle as "Check now", without a
+ *   screen, kept from looping by [ModBtHelperRules.AutoGuard] (not more often than every 60 s; 3 in a row without the
+ *   pump encrypting between them - a rest of 1 h; [pumpEncrypted] starts the count again). The hot path (critic of
+ *   step 2) decides on its own thread ([fast]) from the state read before - no [load], no APK hashes - and the helper is
+ *   bound in advance from [ModBtHelperRules.PREBIND_AT_MS] after the pump's connection ([pumpWindowOpen]).
+ * - Another app's server in front of ours ([frontJudged], from the link's own judgement): still there at the first
+ *   re-check - one restart, once per app update ([appUpdated]) and otherwise once a day; the next judgement is written.
+ * - "Did not work" notice (once an hour), the rest's notice, the daily "helper on line" check ([dailyCheck], STATUS
+ *   only, from the watchdog's alarm), the switch "Restart Bluetooth automatically" and the helper's battery state.
+ *   A notice's tap opens the pump window at the page "Pairing insurance" ([openInsurance]).
  */
 internal object ModBtHelper {
 
@@ -87,19 +102,89 @@ internal object ModBtHelper {
         val lastCheck: LastCheck? = null,
         val note: InstallNote = InstallNote.NONE,
         val noteDetail: String? = null,
+        /** "Restart Bluetooth automatically" (on unless the person turned it off). */
+        val autoOn: Boolean = true,
+        val lastAuto: LastAuto? = null,
+        /** The automatic restart for a held pump rests until then (wall clock); null - not resting. */
+        val restingUntilMs: Long? = null,
+        /** The installed helper is exempt from battery optimization; null - no helper or not known. */
+        val batteryFree: Boolean? = null,
+    )
+
+    /**
+     * The last automatic restart or the reason it could not go: [verdict] - how a cycle ended (null - no cycle);
+     * [fail] - why the insurance did not work (null - it worked, or nothing to tell); [loopStop] - the rest began.
+     */
+    data class LastAuto(
+        val atMs: Long,
+        val mode: Mode,
+        val verdict: Verdict?,
+        val fail: ModBtHelperRules.Fail?,
+        val loopStop: Boolean = false,
     )
 
     const val ACTION_INSTALL = "tk.glucodata.mod.pumpbt.HELPER_INSTALL_STATUS"
+    /** The pump window's intent extra: open this page ([PAGE_INSURANCE]). */
+    const val EXTRA_PAGE = "tk.glucodata.mod.pumpbt.PAGE"
+    const val PAGE_INSURANCE = "insurance"
     private const val NOTIFY_ID = 1_947_040
+    private const val ID_BT_OFF = NOTIFY_ID + 1
+    private const val ID_FAIL = NOTIFY_ID + 2
+    private const val ID_REST = NOTIFY_ID + 3
+    private const val ID_DAILY = NOTIFY_ID + 4
     private const val WAKE_TAG = "JugglucoNGmod:bthelper"
     private const val STATE_FILE = "helper.json"
     private const val K_NOTIFIED = "notified_version"
     private const val K_LAST = "last_check"
+    private const val K_AUTO = "auto_on"
+    private const val K_EVER = "ever_installed"
+    private const val K_GUARD_LAST = "auto_last_at"
+    private const val K_GUARD_ROW = "auto_in_row"
+    private const val K_GUARD_REST = "auto_rest_until"
+    private const val K_LAST_AUTO = "last_auto"
+    private const val K_FAIL_AT = "fail_notice_at"
+    private const val K_DAILY_AT = "daily_at"
+    private const val K_DAILY_NOTICE_AT = "daily_notice_at"
+    private const val K_FRONT_AT = "front_restart_at"
+    private const val K_FRONT_AWAIT = "front_await"
+    private const val K_UPDATED_AT = "app_updated_at"
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** A notice asked the pump window to open the page "Pairing insurance"; the window sets it back to false. */
+    val openInsurance = MutableStateFlow(false)
+
+    /**
+     * The automatic restart could go now (our helper installed, the switch on, not resting) - read by the link on the
+     * main thread to decide whether it holds the phone awake until [ModBtHelperRules.AUTO_RESTART_MS] and binds the
+     * helper in advance. The helper and the switch as [load] read them; the rest as last written ([writeGuard]), its
+     * end seen by the clock (the watchdog no longer loads every 5 min).
+     */
+    val autoReady: Boolean
+        get() = readyBase && restUntilMs?.let {
+            ModBtHelperRules.resting(ModBtHelperRules.AutoGuard(pausedUntilMs = it), System.currentTimeMillis())
+        } != true
+
+    /** Our helper installed and the switch on ([load]). */
+    @Volatile private var readyBase = false
+
+    /** The loop guard's rest, as last read or written. */
+    @Volatile private var restUntilMs: Long? = null
+
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "ModBtHelper").apply { isDaemon = true } }
+
+    /**
+     * The automatic restart's decision, the binding in advance and the helper's RESTART call: never queued behind [io]'s
+     * slow work ([load] copies and hashes APKs).
+     */
+    private val fast = Executors.newSingleThreadExecutor { r -> Thread(r, "ModBtHelperFast").apply { isDaemon = true } }
+
+    /** [readFile] / [writeFile] from [io] and [fast]. */
+    private val fileLock = Any()
+
+    /** [load] ran in this process: [state] holds the helper's kind and the switch. */
+    @Volatile private var loaded = false
     private val main = Handler(Looper.getMainLooper())
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 
@@ -110,6 +195,10 @@ internal object ModBtHelper {
     // main thread
     private var check: Check? = null
     private var delayed: Runnable? = null
+    private var daily: Daily? = null
+    private var pre: Prebind? = null
+    /** Raised by [pumpWindowClosed]: a binding in advance asked before it is not made. */
+    private var windowGen = 0
 
     fun time(ms: Long): String = timeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
@@ -136,7 +225,19 @@ internal object ModBtHelper {
             true
         }
         val kind = ModBtHelperRules.kind(bundled, installedVersion, ours, sameContent)
-        val last = readFile(app).optJSONObject(K_LAST)?.let(::lastFrom)
+        val file = readFile(app)
+        val last = file.optJSONObject(K_LAST)?.let(::lastFrom)
+        // a helper of ours seen installed: its later absence is "removed", told by the notice (step 2)
+        if (ModBtHelperRules.installedOurs(kind) && !file.optBoolean(K_EVER, false)) {
+            runCatching { writeFile(app) { it.put(K_EVER, true) } }
+        }
+        val autoOn = file.optBoolean(K_AUTO, true)
+        val now = System.currentTimeMillis()
+        val guard = guardOf(file)
+        val resting = guard.pausedUntilMs?.takeIf { ModBtHelperRules.resting(guard, now) }
+        readyBase = ModBtHelperRules.installedOurs(kind) && autoOn
+        restUntilMs = guard.pausedUntilMs
+        val batteryFree = if (info != null) batteryFree(app) else null
         _state.update {
             it.copy(
                 bundled = bundled,
@@ -144,6 +245,10 @@ internal object ModBtHelper {
                 ours = ours,
                 kind = kind,
                 bluetoothOn = bluetoothOn(app),
+                autoOn = autoOn,
+                lastAuto = file.optJSONObject(K_LAST_AUTO)?.let(::lastAutoFrom),
+                restingUntilMs = resting,
+                batteryFree = batteryFree,
                 lastCheck = it.lastCheck ?: last,
                 note = if (it.note == InstallNote.INSTALLING || it.note == InstallNote.WAITING_CONFIRM) {
                     if (kind == Kind.WORKS) InstallNote.INSTALLED else it.note
@@ -152,8 +257,24 @@ internal object ModBtHelper {
                 },
             )
         }
+        loaded = true
         return _state.value
     }
+
+    /**
+     * The helper's kind for the automatic restart without [load]: [cached] checked again with two package lookups (no
+     * APK copied or hashed) - removed since ([Kind.NOT_INSTALLED]), signed with another key ([Kind.FOREIGN]), or ours.
+     */
+    private fun liveKind(app: Context, cached: Kind): Kind = when {
+        cached == Kind.NONE -> Kind.NONE
+        installedInfo(app) == null -> Kind.NOT_INSTALLED
+        !signedLikeUs(app) -> Kind.FOREIGN
+        ModBtHelperRules.installedOurs(cached) -> cached
+        else -> Kind.WORKS
+    }
+
+    private fun signedLikeUs(app: Context): Boolean =
+        ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))
 
     /** versionCode of the helper inside this APK; null - none (not a `mod` build). Background thread. */
     private fun bundledVersion(app: Context): Long? {
@@ -245,6 +366,25 @@ internal object ModBtHelper {
         adapter(app)?.isEnabled == true
     } catch (_: Throwable) {
         false
+    }
+
+    /** Bluetooth is on and not turning off or on (for the automatic restart). */
+    private fun bluetoothSteadyOn(app: Context): Boolean = try {
+        adapter(app)?.state == BluetoothAdapter.STATE_ON
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * The installed helper is on the device's power allowlist ("Battery: Unrestricted"):
+     * [PowerManager.isIgnoringBatteryOptimizations] takes any package name ("whether the given application package
+     * name is on the device's power allowlist", developer.android.com, read 06.12; no permission named) and the helper
+     * is visible to us through `<queries>`. null - not known.
+     */
+    private fun batteryFree(app: Context): Boolean? = try {
+        (app.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isIgnoringBatteryOptimizations(ModBtHelperRules.PACKAGE)
+    } catch (_: Throwable) {
+        null
     }
 
     // MARK: - Install, update, remove
@@ -347,6 +487,26 @@ internal object ModBtHelper {
         }
     }
 
+    /** The helper's own app page in the system settings (there: Battery → Unrestricted). */
+    fun openHelperSettings(context: Context) {
+        start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ModBtHelperRules.PACKAGE)))
+    }
+
+    /** The page's switch "Restart Bluetooth automatically". */
+    fun setAuto(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        _state.update { it.copy(autoOn = on) }
+        io.execute {
+            try {
+                writeFile(app) { it.put(K_AUTO, on) }
+                journal(app, "helper: automatic restart switched ${if (on) "on" else "off"} on the page")
+                load(app)
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: switch not kept (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
     private fun start(context: Context, intent: Intent): Boolean = try {
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
@@ -377,19 +537,27 @@ internal object ModBtHelper {
         }
     }
 
-    /** The notice on the ordinary pump channel; false - not shown (notifications or the channel off). */
-    private fun notice(app: Context): Boolean {
+    /** The update notice on the ordinary pump channel; false - not shown (notifications or the channel off). */
+    private fun notice(app: Context): Boolean = plainNotice(
+        app, NOTIFY_ID, app.getString(R.string.mod_bthelper_notify_title), app.getString(R.string.mod_bthelper_notify_text),
+    )
+
+    /**
+     * An ordinary notification of the pump channel whose tap opens the pump window at "Pairing insurance" (the app's
+     * start screen when the window is not declared); false - not shown (notifications or the channel off).
+     */
+    private fun plainNotice(app: Context, id: Int, title: String, text: String): Boolean {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
         CareLinkNotifier.ensureChannel(app)
         if (CareLinkNotifier.channelOff(app)) return false
-        val tap = (PumpBtActivity.intentIfDeclared(app) ?: app.packageManager.getLaunchIntentForPackage(app.packageName))
+        val tap = (PumpBtActivity.intentIfDeclared(app)?.putExtra(EXTRA_PAGE, PAGE_INSURANCE)
+            ?: app.packageManager.getLaunchIntentForPackage(app.packageName))
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            ?.let { PendingIntent.getActivity(app, NOTIFY_ID, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
-        val text = app.getString(R.string.mod_bthelper_notify_text)
+            ?.let { PendingIntent.getActivity(app, id, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
         val n = NotificationCompat.Builder(app, CareLinkNotifier.CHANNEL)
             .setSmallIcon(R.drawable.novalue)
-            .setContentTitle(app.getString(R.string.mod_bthelper_notify_title))
+            .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -398,11 +566,42 @@ internal object ModBtHelper {
             .apply { if (tap != null) setContentIntent(tap) }
             .build()
         return try {
-            nm.notify(NOTIFY_ID, n)
+            nm.notify(id, n)
             true
         } catch (t: Throwable) {
             PumpBtLog.w("helper notice refused (${t.javaClass.simpleName})")
             false
+        }
+    }
+
+    /** The window was opened by a notice for the page "Pairing insurance" (its intent's [EXTRA_PAGE]). */
+    fun pageAsked(intent: Intent?) {
+        if (intent?.getStringExtra(EXTRA_PAGE) == PAGE_INSURANCE) openInsurance.value = true
+    }
+
+    private fun failText(app: Context, fail: ModBtHelperRules.Fail): String = app.getString(
+        when (fail) {
+            ModBtHelperRules.Fail.HELPER_GONE -> R.string.mod_bthelper_fail_gone
+            ModBtHelperRules.Fail.FOREIGN -> R.string.mod_bthelper_fail_foreign
+            ModBtHelperRules.Fail.REFUSED -> R.string.mod_bthelper_fail_refused
+            ModBtHelperRules.Fail.NO_ANSWER -> R.string.mod_bthelper_fail_no_answer
+            ModBtHelperRules.Fail.NOT_OFF -> R.string.mod_bthelper_fail_not_off
+            ModBtHelperRules.Fail.NO_BLUETOOTH -> R.string.mod_bthelper_fail_no_bluetooth
+        },
+    )
+
+    /** "Pairing insurance did not work: why" - not more often than once an hour. Background thread ([io]). */
+    private fun failNotice(app: Context, fail: ModBtHelperRules.Fail, nowMs: Long) {
+        val last = readFile(app).optLong(K_FAIL_AT, -1L).takeIf { it >= 0 }
+        if (!ModBtHelperRules.noticeDue(last, nowMs, ModBtHelperRules.FAIL_NOTICE_GAP_MS)) {
+            journal(app, "helper: \"did not work\" notice not repeated (one an hour)")
+            return
+        }
+        if (plainNotice(app, ID_FAIL, app.getString(R.string.mod_bthelper_fail_title), failText(app, fail))) {
+            writeFile(app) { it.put(K_FAIL_AT, nowMs) }
+            journal(app, "helper: \"did not work\" notice shown (${fail.name.lowercase()})")
+        } else {
+            journal(app, "helper: \"did not work\" notice not shown (notifications or the pump channel off)")
         }
     }
 
@@ -412,7 +611,7 @@ internal object ModBtHelper {
             val nm = app.getSystemService(NotificationManager::class.java) ?: return
             CareLinkNotifier.ensureChannel(app)
             val tap = PendingIntent.getActivity(
-                app, NOTIFY_ID + 1,
+                app, ID_BT_OFF,
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
@@ -426,7 +625,7 @@ internal object ModBtHelper {
                 .setAutoCancel(true)
                 .setContentIntent(tap)
                 .build()
-            nm.notify(NOTIFY_ID + 1, n)
+            nm.notify(ID_BT_OFF, n)
         } catch (t: Throwable) {
             PumpBtLog.w("helper: Bluetooth notice refused (${t.javaClass.simpleName})")
         }
@@ -439,7 +638,7 @@ internal object ModBtHelper {
     // MARK: - Check
 
     /** "Check now". Main thread. */
-    fun checkNow(context: Context) = startCheck(context.applicationContext, delayed = false, wake = null)
+    fun checkNow(context: Context) = startCheck(context.applicationContext, Mode.MANUAL, wake = null)
 
     /** "Insurance check in 60 s": the same check 60 s later, under this app's partial wake lock. Main thread. */
     fun checkIn60s(context: Context) {
@@ -450,7 +649,7 @@ internal object ModBtHelper {
         val r = Runnable {
             delayed = null
             _state.update { it.copy(delayedAtMs = null) }
-            startCheck(app, delayed = true, wake = wake)
+            startCheck(app, Mode.DELAYED, wake = wake)
         }
         delayed = r
         _state.update { it.copy(delayedAtMs = at) }
@@ -470,16 +669,25 @@ internal object ModBtHelper {
         null
     }
 
-    private fun startCheck(app: Context, delayed: Boolean, wake: PowerManager.WakeLock?) {
+    /**
+     * Starts a cycle; false - refused (one runs already). [connectedAt] - elapsedRealtime of the held pump's connection
+     * (the timing line); [verified] - the helper's signature was checked right before on [fast] (automatic restart).
+     */
+    private fun startCheck(
+        app: Context, mode: Mode, wake: PowerManager.WakeLock?, connectedAt: Long? = null, verified: Boolean = false,
+    ): Boolean {
         if (check != null) {
             journal(app, "helper: a check is running already")
             release(wake)
-            return
+            return false
         }
-        val c = Check(app, delayed, wake ?: wakeLock(app, ModBtHelperRules.CHECK_TIMEOUT_MS + 20_000L))
+        val c = Check(app, mode, wake ?: wakeLock(app, ModBtHelperRules.CHECK_TIMEOUT_MS + 20_000L), connectedAt, verified)
         check = c
         _state.update { it.copy(checking = true) }
         c.start()
+        // the cycle holds its own binding now (or failed): the one in advance is no longer needed
+        pumpWindowClosed()
+        return true
     }
 
     private fun release(wake: PowerManager.WakeLock?) {
@@ -527,9 +735,17 @@ internal object ModBtHelper {
         null
     }
 
-    /** One check: bind, RESTART, follow Bluetooth, the bond, STATUS, journal, unbind. Main thread except the calls. */
-    private class Check(val app: Context, val delayed: Boolean, val wake: PowerManager.WakeLock?) : ServiceConnection {
+    /**
+     * One cycle (a check or an automatic restart, [mode]): bind, RESTART, follow Bluetooth, the bond, STATUS, journal,
+     * unbind. Main thread except the calls.
+     */
+    private class Check(
+        val app: Context, val mode: Mode, val wake: PowerManager.WakeLock?, val connectedAt: Long?, val verified: Boolean,
+    ) : ServiceConnection {
         @Volatile private var requestAt = 0L
+        /** ms from the pump's connection until Bluetooth was off ([connectedAt] known). */
+        private var offFromConnect: Long? = null
+        private var prebound = false
         private var offAfter: Long? = null
         private var onAfter: Long? = null
         private var answer: Int? = null
@@ -542,9 +758,13 @@ internal object ModBtHelper {
         private val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED || requestAt == 0L || done) return
-                val t = SystemClock.elapsedRealtime() - requestAt
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val t = nowElapsed - requestAt
                 when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                    BluetoothAdapter.STATE_OFF -> if (offAfter == null) offAfter = t
+                    BluetoothAdapter.STATE_OFF -> if (offAfter == null) {
+                        offAfter = t
+                        offFromConnect = connectedAt?.let { nowElapsed - it }
+                    }
                     BluetoothAdapter.STATE_ON -> if (offAfter != null && onAfter == null) {
                         onAfter = t
                         // the bonded devices a moment later
@@ -564,8 +784,9 @@ internal object ModBtHelper {
             } catch (t: Throwable) {
                 PumpBtLog.w("helper: Bluetooth state not followed (${t.javaClass.simpleName})")
             }
-            // the signature again right before binding: the helper may have been replaced since the window read it (critic 05.12)
-            if (!ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))) {
+            // the signature again right before binding: the helper may have been replaced since the window read it (critic
+            // 05.12); an automatic restart checked it on [fast] a moment ago
+            if (!verified && !signedLikeUs(app)) {
                 journal(app, "helper: not used - not installed or signed with another key")
                 finish()
                 return
@@ -586,12 +807,19 @@ internal object ModBtHelper {
             }
             // binding, the helper's 15 + 15 s and a margin
             main.postDelayed(timeout, ModBtHelperRules.CHECK_TIMEOUT_MS)
+            // the helper bound in advance: asked at once through that binder (our own binding keeps its process after
+            // the one in advance goes; its own onServiceConnected comes later and is ignored)
+            val early = pre?.binder?.takeIf { it.isBinderAlive }
+            if (early != null) {
+                prebound = true
+                onServiceConnected(null, early)
+            }
         }
 
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (done || service == null || binder != null) return
             binder = service
-            io.execute {
+            fast.execute {
                 requestAt = SystemClock.elapsedRealtime()
                 val a = transact(service, ModBtHelperRules.CODE_RESTART) {}
                 main.post {
@@ -623,46 +851,508 @@ internal object ModBtHelper {
             val off = offAfter
             val on = onAfter
             val b = binder
+            val asked = requestAt.takeIf { it > 0L }
+            val toRequest = connectedAt?.let { c -> asked?.let { it - c } }
+            val toOff = offFromConnect
+            val early = prebound
             io.execute {
+                if (connectedAt != null) journal(app, ModBtHelperRules.timingLine(mode, toRequest, toOff, early))
                 val bonded = if (a == ModBtHelperRules.OK) pumpBonded(app) else null
                 var parsed: ModBtHelperRules.Parsed? = null
                 if (b != null && a != null && a != ModBtHelperRules.NOT_OURS) {
                     transact(b, ModBtHelperRules.CODE_STATUS) { reply -> parsed = ModBtHelperRules.parseStatus(reply.createLongArray()) }
                 }
                 val verdict = ModBtHelperRules.verdict(a, off, on, bonded)
-                journal(app, ModBtHelperRules.checkLine(a, off, on, bonded, delayed))
+                val isDelayed = mode == Mode.DELAYED
+                journal(app, ModBtHelperRules.checkLine(a, off, on, bonded, isDelayed, ModBtHelperRules.label(mode)))
                 parsed?.let { p -> journal(app, ModBtHelperRules.statusLine(p) { ms -> time(ms) }) }
-                val last = LastCheck(System.currentTimeMillis(), verdict, off, on, delayed, parsed is ModBtHelperRules.Parsed.Newer)
-                runCatching { writeFile(app) { it.put(K_LAST, lastJson(last)) } }
+                val now = System.currentTimeMillis()
+                // a check keeps its own line on the page; an automatic restart its own ("Last automatic")
+                val last = if (ModBtHelperRules.automatic(mode)) null
+                else LastCheck(now, verdict, off, on, isDelayed, parsed is ModBtHelperRules.Parsed.Newer)
+                if (last != null) runCatching { writeFile(app) { it.put(K_LAST, lastJson(last)) } }
                 // the helper turned Bluetooth off and it is not on again (its process died mid-cycle, ...): say so with
-                // Android's own "turn Bluetooth on?" window - the sensor and the pump need it (critic 05.12)
+                // Android's own "turn Bluetooth on?" window - the sensor and the pump need it (critic 05.12); after an
+                // automatic restart that is its notice too (step 2)
                 if (a == ModBtHelperRules.OK && !bluetoothOn(app)) {
-                    journal(app, "helper: Bluetooth is still off after the check - notice to turn it on")
+                    journal(app, "helper: Bluetooth is still off after the ${ModBtHelperRules.label(mode)} - notice to turn it on")
                     bluetoothOffNotice(app)
                 }
+                if (ModBtHelperRules.automatic(mode)) runCatching { autoFinished(app, mode, verdict, now) }
                 main.post {
                     if (bound) runCatching { app.unbindService(this) }
                     release(wake)
                     if (check === this) check = null
-                    _state.update { it.copy(checking = false, lastCheck = last, bluetoothOn = bluetoothOn(app)) }
+                    _state.update { it.copy(checking = false, lastCheck = last ?: it.lastCheck, bluetoothOn = bluetoothOn(app)) }
                 }
             }
         }
     }
 
+    // MARK: - Step 2: the automatic restart
+
+    /**
+     * The link (main thread): the paired pump connected at [connectedAt] (elapsedRealtime) and has not secured the link
+     * by [ModBtHelperRules.AUTO_RESTART_MS] - no encryption, no SAKE subscription. [pairing] - pairing mode or a pairing
+     * shown (never restarted then). The trial command `helper-auto` comes here too ([connectedAt] null).
+     */
+    fun autoRestart(context: Context, connectedAt: Long?, pairing: Boolean) =
+        automaticRestart(context.applicationContext, Mode.AUTO, connectedAt, pairing)
+
+    /**
+     * Decides and starts an automatic restart ([Mode.AUTO] or [Mode.FRONT]). Main thread: this app's own wake hold is
+     * taken at once, before the link lets go of its hold. The decision runs on [fast] from the state read before
+     * ([load] only if it never ran in this process) and the helper's package looked up again (no APK hashes); the loop
+     * guard counts the restart only when the cycle really started; the rest (notices, the page's lines) goes to [io].
+     */
+    private fun automaticRestart(app: Context, mode: Mode, connectedAt: Long?, pairing: Boolean) {
+        val busy = check != null || delayed != null
+        val wake = wakeLock(app, ModBtHelperRules.CHECK_TIMEOUT_MS + 20_000L)
+        val front = mode == Mode.FRONT
+        fast.execute {
+            var go = false
+            try {
+                val s = if (loaded) _state.value else load(app)
+                val kind = liveKind(app, s.kind)
+                // the page catches up with a helper removed or replaced since it was read
+                if (kind != s.kind) refresh(app)
+                val f = readFile(app)
+                val now = System.currentTimeMillis()
+                val g = guardOf(f)
+                val auto = ModBtHelperRules.autoDecide(
+                    pairing, s.autoOn, kind, f.optBoolean(K_EVER, false), bluetoothSteadyOn(app), busy, now, g, front,
+                )
+                val since = connectedAt?.let { SystemClock.elapsedRealtime() - it }
+                journal(app, ModBtHelperRules.autoLine(auto, mode, since, g, now, ::time))
+                if (auto == Auto.GO) go = true else io.execute { runCatching { autoSkipped(app, mode, auto, g, now) } }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: automatic restart not decided (${t.javaClass.simpleName})")
+            }
+            if (go) {
+                main.post {
+                    val now = System.currentTimeMillis()
+                    val started = startCheck(app, mode, wake, connectedAt, verified = true)
+                    if (started) io.execute { runCatching { autoStarted(app, now, front) } }
+                }
+            } else {
+                release(wake)
+                main.post { pumpWindowClosed() }
+            }
+        }
+    }
+
+    /** An automatic restart began: the loop guard counts it; the one for the server in front keeps its day. [io]. */
+    private fun autoStarted(app: Context, nowMs: Long, front: Boolean) {
+        writeGuard(app, ModBtHelperRules.afterAttempt(guardOf(readFile(app)), nowMs, front, started = true))
+        if (front) writeFile(app) {
+            it.put(K_FRONT_AT, nowMs)
+            it.remove(K_UPDATED_AT)
+        }
+    }
+
+    /** An automatic restart did not go ([auto]): the rest begins, or the notice says why. [io]. */
+    private fun autoSkipped(app: Context, mode: Mode, auto: Auto, g: ModBtHelperRules.AutoGuard, nowMs: Long) {
+        when (auto) {
+            Auto.LOOP_STOP -> {
+                val rest = ModBtHelperRules.pauseNow(g, nowMs)
+                writeGuard(app, rest)
+                lastAuto(app, LastAuto(nowMs, mode, null, null, loopStop = true))
+                _state.update { it.copy(restingUntilMs = rest.pausedUntilMs) }
+                val shown = plainNotice(
+                    app, ID_REST, app.getString(R.string.mod_bthelper_rest_title), app.getString(R.string.mod_bthelper_rest_text),
+                )
+                journal(app, "helper: rest notice " + if (shown) "shown" else "not shown (notifications or the pump channel off)")
+            }
+            else -> ModBtHelperRules.failOf(auto)?.let { fail ->
+                lastAuto(app, LastAuto(nowMs, mode, null, fail))
+                failNotice(app, fail, nowMs)
+            }
+        }
+    }
+
+    // MARK: - Step 2: the helper bound in advance
+
+    /**
+     * The link (main thread): the paired pump has not secured the link [ModBtHelperRules.PREBIND_AT_MS] after its
+     * connection, the automatic restart ready - the helper is bound now (its process starts), so the restart at
+     * [ModBtHelperRules.AUTO_RESTART_MS] asks it at once. Only an installed helper of ours (looked up again on [fast]).
+     */
+    fun pumpWindowOpen(context: Context) {
+        val app = context.applicationContext
+        if (pre != null || check != null) return
+        val gen = windowGen
+        fast.execute {
+            val ok = try {
+                loaded && ModBtHelperRules.installedOurs(liveKind(app, _state.value.kind))
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ok) return@execute
+            main.post {
+                if (gen != windowGen || pre != null || check != null) return@post
+                val p = Prebind(app)
+                if (p.bind()) {
+                    pre = p
+                    journal(app, "helper: bound in advance - the pump has not secured the link ${ModBtHelperRules.PREBIND_AT_MS / 1000} s after connecting")
+                }
+            }
+        }
+    }
+
+    /** The link (main thread): the pump secured the link, left, or the link stopped - the binding in advance goes. */
+    fun pumpWindowClosed() {
+        windowGen++
+        val p = pre ?: return
+        pre = null
+        p.unbind()
+    }
+
+    /** The helper bound in advance (main thread); let go by [pumpWindowClosed] or after [ModBtHelperRules.PREBIND_LIMIT_MS]. */
+    private class Prebind(val app: Context) : ServiceConnection {
+        @Volatile var binder: IBinder? = null
+        private var bound = false
+        private val limit = Runnable { if (pre === this) pumpWindowClosed() else unbind() }
+
+        fun bind(): Boolean {
+            val intent = Intent().setComponent(ComponentName(ModBtHelperRules.PACKAGE, ModBtHelperRules.SERVICE))
+            bound = try {
+                app.bindService(intent, this, Context.BIND_AUTO_CREATE)
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: not bound in advance (${t.javaClass.simpleName})")
+                false
+            }
+            if (!bound) {
+                runCatching { app.unbindService(this) }
+                return false
+            }
+            main.postDelayed(limit, ModBtHelperRules.PREBIND_LIMIT_MS)
+            return true
+        }
+
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            binder = service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            binder = null
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            binder = null
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            binder = null
+        }
+
+        fun unbind() {
+            main.removeCallbacks(limit)
+            binder = null
+            if (!bound) return
+            bound = false
+            runCatching { app.unbindService(this) }
+        }
+    }
+
+    /** An automatic cycle ended with [verdict]: its line on the page and, when it did not work, the notice. [io]. */
+    private fun autoFinished(app: Context, mode: Mode, verdict: Verdict, nowMs: Long) {
+        val fail = ModBtHelperRules.failOf(verdict)
+        lastAuto(app, LastAuto(nowMs, mode, verdict, fail))
+        if (fail != null) failNotice(app, fail, nowMs)
+        // the next judgement of our services' place is written (after the restart for the server in front)
+        if (mode == Mode.FRONT) writeFile(app) { it.put(K_FRONT_AWAIT, true) }
+    }
+
+    private fun lastAuto(app: Context, l: LastAuto) {
+        runCatching { writeFile(app) { it.put(K_LAST_AUTO, lastAutoJson(l)) } }
+        _state.update { it.copy(lastAuto = l) }
+    }
+
+    /**
+     * The link: the paired pump encrypted the link (Android 14+) or finished the handshake - the loop guard's count
+     * starts again and a rest ends.
+     */
+    fun pumpEncrypted(context: Context) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                val g = guardOf(readFile(app))
+                if (g.inRow == 0 && g.pausedUntilMs == null) return@execute
+                writeGuard(app, ModBtHelperRules.afterEncryption(g))
+                journal(
+                    app,
+                    "helper: the pump encrypted - the automatic restart count (${g.inRow}) starts again" +
+                        if (g.pausedUntilMs != null) ", the rest is over" else "",
+                )
+                load(app)
+                _state.update { it.copy(restingUntilMs = null) }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: count not reset (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** [PumpBtUpdateReceiver]: the app was just updated - a server in front gets its restart even within the day. */
+    fun appUpdated(context: Context) {
+        val app = context.applicationContext
+        io.execute {
+            runCatching { writeFile(app) { it.put(K_UPDATED_AT, System.currentTimeMillis()) } }
+        }
+    }
+
+    /**
+     * The link judged where our services stand (main thread, after every set-up of our GATT server): [foreign] - another
+     * app's services lie in front of ours; [still] - they were in front at the judgement before too (the first re-check,
+     * ≈ 30 s later: right after an update our own old process may still lie in front and go by itself). Still in front,
+     * no pump and no pairing, our helper installed and the switch on (the held pump's rest does not stop it) - one
+     * restart, once per app update, else once a day. The
+     * judgement after that restart is written to the journal.
+     */
+    fun frontJudged(context: Context, foreign: Boolean, still: Boolean, pairing: Boolean, pumpPresent: Boolean) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                val f = readFile(app)
+                val now = System.currentTimeMillis()
+                val updated = ModBtHelperRules.updatedRecently(f.optLong(K_UPDATED_AT, -1L).takeIf { it >= 0 }, now)
+                if (f.optBoolean(K_FRONT_AWAIT, false)) {
+                    writeFile(app) { it.remove(K_FRONT_AWAIT) }
+                    journal(
+                        app,
+                        "helper: after the restart for the server in front - " +
+                            if (foreign) "another app's server is in front of ours again (not repeated today)" else "our services are the first now",
+                    )
+                    return@execute
+                }
+                if (!foreign) {
+                    if (updated) {
+                        writeFile(app) { it.remove(K_UPDATED_AT) }
+                        journal(app, "helper: after the app update our services are the first - no restart needed")
+                    }
+                    return@execute
+                }
+                if (!still || pumpPresent || pairing) return@execute
+                // our helper and the switch on - not [autoReady]: the hour's rest is for a held pump, not for this (critic of step 2)
+                val s = if (loaded) _state.value else load(app)
+                if (!ModBtHelperRules.frontReady(s.kind, s.autoOn)) return@execute
+                if (!ModBtHelperRules.frontRestartDue(updated, f.optLong(K_FRONT_AT, -1L).takeIf { it >= 0 }, now)) return@execute
+                main.post { automaticRestart(app, Mode.FRONT, null, pairing) }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: server in front not handled (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /**
+     * Trial command `helper-update`: as after an app update with another app's server still in front of ours - the
+     * same decision and restart as [frontJudged] would start (an emulator has nothing in front); the link's next
+     * judgement of our services (Bluetooth on again, the link running) is written as after a real one.
+     */
+    internal fun frontRestartForTrial(context: Context) {
+        val app = context.applicationContext
+        io.execute {
+            runCatching {
+                writeFile(app) {
+                    it.put(K_UPDATED_AT, System.currentTimeMillis())
+                    it.remove(K_FRONT_AWAIT)
+                }
+            }
+            journal(app, "helper: trial - as after an app update with another app's server still in front of ours")
+            main.post { automaticRestart(app, Mode.FRONT, null, pairing = false) }
+        }
+    }
+
+    /**
+     * Trial command `helper-auto` with an argument (main thread, then [autoRestart]): `reset` - the loop guard starts
+     * empty (no count, no rest, no last time); `skip` - the last automatic restart counts as [ModBtHelperRules.AUTO_MIN_GAP_MS]
+     * older, so three can follow at once and the rest be seen.
+     */
+    internal fun autoForTrial(context: Context, arg: String) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                val g = guardOf(readFile(app))
+                val next = when (arg) {
+                    "reset" -> ModBtHelperRules.AutoGuard()
+                    "skip" -> g.copy(lastAtMs = g.lastAtMs?.minus(ModBtHelperRules.AUTO_MIN_GAP_MS))
+                    else -> g
+                }
+                if (next != g) {
+                    writeGuard(app, next)
+                    journal(app, "helper: trial - loop guard ${if (arg == "reset") "emptied" else "last restart moved ${ModBtHelperRules.AUTO_MIN_GAP_MS / 1000} s back"} (count ${next.inRow})")
+                    load(app)
+                    _state.update { it.copy(restingUntilMs = next.pausedUntilMs?.takeIf { ModBtHelperRules.resting(next, System.currentTimeMillis()) }) }
+                }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: trial guard not changed (${t.javaClass.simpleName})")
+            }
+            main.post { autoRestart(app, connectedAt = null, pairing = false) }
+        }
+    }
+
+    // MARK: - Step 2: the daily check
+
+    /**
+     * The watchdog's alarm (every 5 min with the pump source on): once a day ([ModBtHelperRules.DAILY_MS]) STATUS of an
+     * installed helper - Bluetooth is not touched. Not answered or not ours - the notice (once a day) and a journal line.
+     * [force] - now (trial command `helper-daily`).
+     */
+    fun dailyCheck(context: Context, force: Boolean = false) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                // first "is it time" from the small file: the watchdog comes every 5 min, load() copies and hashes APKs
+                val last = readFile(app).optLong(K_DAILY_AT, -1L).takeIf { it >= 0 }
+                if (!force && !ModBtHelperRules.dailyTimeDue(last, System.currentTimeMillis())) return@execute
+                val s = load(app)
+                val installed = s.kind == Kind.WORKS || s.kind == Kind.UPDATE || s.kind == Kind.FOREIGN
+                if (!installed) {
+                    if (force) journal(app, "helper: daily check - no helper installed, nothing to check")
+                    return@execute
+                }
+                if (!force && !ModBtHelperRules.dailyDue(s.kind, last, System.currentTimeMillis())) return@execute
+                main.post { startDaily(app, s.ours, force) }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: daily check not started (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    private fun startDaily(app: Context, ours: Boolean, force: Boolean) {
+        if (check != null || delayed != null || daily != null) {
+            // tried again at the next round
+            if (force) journal(app, "helper: daily check - not now, a check or a restart runs")
+            return
+        }
+        io.execute { runCatching { writeFile(app) { it.put(K_DAILY_AT, System.currentTimeMillis()) } } }
+        val d = Daily(app, ours, wakeLock(app, ModBtHelperRules.DAILY_TIMEOUT_MS + 10_000L))
+        daily = d
+        d.start()
+    }
+
+    /** One daily check: bind, STATUS, unbind; a helper not ours is not bound (answer "not ours"). Main thread except the call. */
+    private class Daily(val app: Context, val ours: Boolean, val wake: PowerManager.WakeLock?) : ServiceConnection {
+        private var bound = false
+        private var done = false
+        private var binder: IBinder? = null
+        private val timeout = Runnable { finish(null, null) }
+
+        fun start() {
+            if (!ours || !ModBtHelperRules.sameSigners(signers(app, ModBtHelperRules.PACKAGE), signers(app, app.packageName))) {
+                finish(ModBtHelperRules.NOT_OURS, null)
+                return
+            }
+            val intent = Intent().setComponent(ComponentName(ModBtHelperRules.PACKAGE, ModBtHelperRules.SERVICE))
+            bound = try {
+                app.bindService(intent, this, Context.BIND_AUTO_CREATE)
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: daily check not bound (${t.javaClass.simpleName})")
+                false
+            }
+            if (!bound) {
+                runCatching { app.unbindService(this) }
+                finish(null, null)
+                return
+            }
+            main.postDelayed(timeout, ModBtHelperRules.DAILY_TIMEOUT_MS)
+        }
+
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (done || service == null || binder != null) return
+            binder = service
+            io.execute {
+                var parsed: ModBtHelperRules.Parsed? = null
+                val a = transact(service, ModBtHelperRules.CODE_STATUS) { reply -> parsed = ModBtHelperRules.parseStatus(reply.createLongArray()) }
+                main.post { finish(a, parsed) }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {}
+
+        override fun onBindingDied(name: ComponentName?) = finish(null, null)
+
+        override fun onNullBinding(name: ComponentName?) = finish(null, null)
+
+        fun finish(answer: Int?, parsed: ModBtHelperRules.Parsed?) {
+            if (done) return
+            done = true
+            main.removeCallbacks(timeout)
+            if (bound) runCatching { app.unbindService(this) }
+            if (daily === this) daily = null
+            io.execute {
+                try {
+                    val battery = batteryFree(app)
+                    journal(app, ModBtHelperRules.dailyLine(answer, parsed, battery))
+                    _state.update { it.copy(batteryFree = battery) }
+                    if (!ModBtHelperRules.dailyAnswered(answer, parsed)) dailyNotice(app)
+                } catch (t: Throwable) {
+                    PumpBtLog.w("helper: daily check not written (${t.javaClass.simpleName})")
+                }
+                release(wake)
+            }
+        }
+    }
+
+    /** "Pairing insurance does not answer" - once a day at most. [io]. */
+    private fun dailyNotice(app: Context) {
+        val now = System.currentTimeMillis()
+        val last = readFile(app).optLong(K_DAILY_NOTICE_AT, -1L).takeIf { it >= 0 }
+        if (!ModBtHelperRules.noticeDue(last, now, ModBtHelperRules.DAILY_MS)) return
+        val shown = plainNotice(app, ID_DAILY, app.getString(R.string.mod_bthelper_daily_title), app.getString(R.string.mod_bthelper_daily_text))
+        if (shown) writeFile(app) { it.put(K_DAILY_NOTICE_AT, now) }
+        journal(app, "helper: \"does not answer\" notice " + if (shown) "shown" else "not shown (notifications or the pump channel off)")
+    }
+
     // MARK: - Small file
+
+    private fun guardOf(f: JSONObject) = ModBtHelperRules.AutoGuard(
+        lastAtMs = f.optLong(K_GUARD_LAST, -1L).takeIf { it >= 0 },
+        inRow = f.optInt(K_GUARD_ROW, 0).coerceAtLeast(0),
+        pausedUntilMs = f.optLong(K_GUARD_REST, -1L).takeIf { it >= 0 },
+    )
+
+    private fun writeGuard(app: Context, g: ModBtHelperRules.AutoGuard) {
+        restUntilMs = g.pausedUntilMs
+        writeFile(app) { o ->
+            if (g.lastAtMs == null) o.remove(K_GUARD_LAST) else o.put(K_GUARD_LAST, g.lastAtMs)
+            o.put(K_GUARD_ROW, g.inRow)
+            if (g.pausedUntilMs == null) o.remove(K_GUARD_REST) else o.put(K_GUARD_REST, g.pausedUntilMs)
+        }
+    }
+
+    private fun lastAutoJson(l: LastAuto) = JSONObject().apply {
+        put("at", l.atMs)
+        put("mode", l.mode.name)
+        l.verdict?.let { put("verdict", it.name) }
+        l.fail?.let { put("fail", it.name) }
+        put("rest", l.loopStop)
+    }
+
+    private fun lastAutoFrom(o: JSONObject): LastAuto? = try {
+        LastAuto(
+            atMs = o.getLong("at"),
+            mode = Mode.valueOf(o.optString("mode", Mode.AUTO.name)),
+            verdict = o.optString("verdict", "").takeIf { it.isNotEmpty() }?.let { Verdict.valueOf(it) },
+            fail = o.optString("fail", "").takeIf { it.isNotEmpty() }?.let { ModBtHelperRules.Fail.valueOf(it) },
+            loopStop = o.optBoolean("rest", false),
+        )
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun stateFile(app: Context) = File(File(app.noBackupFilesDir, PumpBtStore.DIR), STATE_FILE)
 
-    /** Background thread (one writer: [io]). */
-    private fun readFile(app: Context): JSONObject = try {
-        val f = stateFile(app)
-        if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
-    } catch (_: Throwable) {
-        JSONObject()
+    /** Background thread ([io] or [fast]; one at a time - [fileLock]). */
+    private fun readFile(app: Context): JSONObject = synchronized(fileLock) {
+        try {
+            val f = stateFile(app)
+            if (f.isFile) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
+        } catch (_: Throwable) {
+            JSONObject()
+        }
     }
 
-    private fun writeFile(app: Context, change: (JSONObject) -> Unit) {
+    private fun writeFile(app: Context, change: (JSONObject) -> Unit) = synchronized(fileLock) {
         val o = readFile(app)
         change(o)
         val f = stateFile(app)
@@ -697,9 +1387,11 @@ internal object ModBtHelper {
         null
     }
 
+    /** A `helper:` line to the link journal and to logcat (no addresses or values in them; the trial reads logcat). */
     private fun journal(app: Context, line: String) {
         PumpBtJournal.init(app)
         PumpBtJournal.add(line)
+        PumpBtLog.i(line)
     }
 }
 

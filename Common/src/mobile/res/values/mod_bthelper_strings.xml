@@ -51,4 +51,34 @@
     <string name="mod_bthelper_last_ok_no_pump">Last check %1$s: Bluetooth off after %2$s s, on again after %3$s s. The pairing with the pump was not checked: the phone knows no paired pump yet.</string>
     <string name="mod_bthelper_bt_still_off_title">Bluetooth is off</string>
     <string name="mod_bthelper_bt_still_off_text">After the check Bluetooth did not come on again: the sensor and the pump are not connected. Tap to turn it on.</string>
+
+    <!-- step 2: the automatic restart, the helper's battery, the notices -->
+    <string name="mod_bthelper_short_works_restricted">Works, battery restricted</string>
+    <string name="mod_bthelper_battery_free">Battery: unrestricted</string>
+    <string name="mod_bthelper_battery_restricted">Battery: restricted. Tap to open the helper\'s settings</string>
+    <string name="mod_bthelper_battery_hint">Battery → Unrestricted</string>
+    <string name="mod_bthelper_auto_title">Restart Bluetooth automatically</string>
+    <string name="mod_bthelper_auto_sub">If the pump did not make it within 25 s</string>
+    <string name="mod_bthelper_auto_resting">Resting until %1$s: the pump did not connect three times after a restart</string>
+    <string name="mod_bthelper_auto_none">Last automatic restart: none yet.</string>
+    <string name="mod_bthelper_auto_last">Last automatic: %1$s, %2$s.</string>
+    <string name="mod_bthelper_auto_r_ok">Bluetooth restarted, the pairing with the pump stayed</string>
+    <string name="mod_bthelper_auto_r_ok_no_pump">Bluetooth restarted</string>
+    <string name="mod_bthelper_auto_r_bond_lost">Bluetooth restarted, but the pump is no longer among the paired devices</string>
+    <string name="mod_bthelper_auto_r_not_on">Bluetooth went off but did not come on again in time</string>
+    <string name="mod_bthelper_auto_r_busy">Bluetooth was turning on or off</string>
+    <string name="mod_bthelper_auto_r_was_off">Bluetooth was off</string>
+    <string name="mod_bthelper_auto_r_failed">did not work: %1$s</string>
+    <string name="mod_bthelper_auto_r_rest">stopped for an hour: the pump did not connect three times after a restart</string>
+    <string name="mod_bthelper_fail_title">Pairing insurance did not work</string>
+    <string name="mod_bthelper_fail_gone">the Bluetooth helper was removed, install it again in the pump window</string>
+    <string name="mod_bthelper_fail_foreign">the Bluetooth helper has another signature, remove it and install it again</string>
+    <string name="mod_bthelper_fail_refused">Android did not let the helper turn Bluetooth off</string>
+    <string name="mod_bthelper_fail_no_answer">the Bluetooth helper did not answer</string>
+    <string name="mod_bthelper_fail_not_off">Bluetooth did not go off</string>
+    <string name="mod_bthelper_fail_no_bluetooth">the helper found no Bluetooth</string>
+    <string name="mod_bthelper_rest_title">Pairing insurance stopped for an hour</string>
+    <string name="mod_bthelper_rest_text">The pump did not connect three times after a restart.</string>
+    <string name="mod_bthelper_daily_title">Pairing insurance does not answer</string>
+    <string name="mod_bthelper_daily_text">Open the pump window, Pairing insurance.</string>
 </resources>
