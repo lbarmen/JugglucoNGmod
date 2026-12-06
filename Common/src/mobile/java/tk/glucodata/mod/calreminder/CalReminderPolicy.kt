@@ -178,8 +178,8 @@ sealed class CalResult {
 }
 
 /**
- * JugglucoNGmod, calibration reminder: the rules, without Android (tests on the computer). Plan
- * `docs/план-напоминание-калибровки.md` of the owner's folder, steps 1-7: cheap gates first ([gate]), then - when the
+ * JugglucoNGmod, calibration reminder: the rules, without Android (tests on the computer). The owner's plan, steps
+ * 1-7: cheap gates first ([gate]), then - when the
  * glucose has been steady ([CalStability]) - which reminder ([choose]); a calibration typed while it is on screen gives
  * the result ([result]).
  */
