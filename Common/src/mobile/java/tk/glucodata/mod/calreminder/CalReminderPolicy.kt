@@ -43,6 +43,8 @@ data class CalReminderSettings(
     val levelValidDays: Int = 7,
     /** "If not answered, remind again after" (07.12), minutes; 0 - not ([CalReminderRepeat]). */
     val repeatMinutes: Int = 60,
+    /** "How many repeats" of one unanswered reminder (07.12); 0 - no limit ([CalReminderRepeat]). */
+    val maxRepeats: Int = 3,
 ) {
     /** Checks in a row the steady rule needs: one per [CalReminderPolicy.HEAVY_GAP_MS]. */
     val stableChecks: Int get() = (stableMinutes / 5).coerceAtLeast(2)
@@ -61,6 +63,7 @@ data class CalReminderSettings(
         okTenths = okTenths.takeIf { it in OK_TENTHS } ?: DEFAULT.okTenths,
         levelValidDays = levelValidDays.takeIf { it in LEVEL_VALID_DAYS } ?: DEFAULT.levelValidDays,
         repeatMinutes = repeatMinutes.takeIf { it in REPEAT_MINUTES } ?: DEFAULT.repeatMinutes,
+        maxRepeats = maxRepeats.takeIf { it in MAX_REPEATS } ?: DEFAULT.maxRepeats,
     )
 
     companion object {
@@ -76,6 +79,8 @@ data class CalReminderSettings(
         val OK_TENTHS = listOf(0, 5, 10, 15)
         val LEVEL_VALID_DAYS = listOf(3, 5, 7, 10)
         val REPEAT_MINUTES = listOf(0, 30, 60, 120, 240)
+        /** The choices in the order shown: 1, 2, 3, 5, no limit (0). */
+        val MAX_REPEATS = listOf(1, 2, 3, 5, 0)
     }
 }
 
@@ -116,7 +121,7 @@ data class CalSensorState(
      * repeat ([CalReminderRepeat], 07.12).
      */
     val unansweredMs: Long = 0L,
-    /** Repeats shown of the current unanswered reminder (for a limit, [CalReminderRepeat.MAX_REPEATS]). */
+    /** Repeats shown of the current unanswered reminder (against [CalReminderSettings.maxRepeats]). */
     val repeatsShown: Int = 0,
 ) {
     fun askedMs(level: CalLevel): Long = when (level) {

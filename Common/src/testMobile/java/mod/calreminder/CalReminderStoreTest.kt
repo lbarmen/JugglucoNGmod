@@ -58,6 +58,19 @@ class CalReminderStoreTest {
     }
 
     @Test
+    fun howManyRepeatsIsKeptAndAnOlderFileReadsAsThree() {
+        // a file of an older build: settings without the field
+        context.getSharedPreferences(CalReminderStore.FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean("c.enabled", true).putInt("c.repeatMinutes", 30).commit()
+        assertEquals(3, CalReminderStore.settings(context).maxRepeats)
+        CalReminderStore.saveSettings(context, CalReminderStore.settings(context).copy(maxRepeats = 0))
+        assertEquals(0, CalReminderStore.settings(context).maxRepeats)
+        CalReminderStore.saveSettings(context, CalReminderStore.settings(context).copy(maxRepeats = 5))
+        assertEquals(5, CalReminderStore.settings(context).maxRepeats)
+        assertEquals(30, CalReminderStore.settings(context).repeatMinutes)
+    }
+
+    @Test
     fun anUnansweredReminderAndTheRepeatSettingOutliveARestart() {
         // 07.12: the repeat of a reminder nobody answered
         assertEquals(60, CalReminderStore.settings(context).repeatMinutes)

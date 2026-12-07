@@ -27,15 +27,10 @@ enum class CalRepeatPhase {
  * shown. A repeat keeps the "at most once per" mark at the first showing ([reshown]): it never pushes the next day's
  * reminder later than the first did. "Later" (2 h) and "Not today" take the reminder back as before and end the repeats;
  * a calibration ends them; the window over - no repeat until the next day, the marks of the reminder shown stay (as a
- * swipe left them before 07.12). Pure: no Android.
+ * swipe left them before 07.12). At most [CalReminderSettings.maxRepeats] repeats (3 by default, 0 - no limit), counted
+ * in [CalSensorState.repeatsShown]. Pure: no Android.
  */
 object CalReminderRepeat {
-
-    /**
-     * At most this many repeats of one unanswered reminder; 0 - no limit (as now). Prepared for the owner's answer
-     * (07.12, asked); counted in [CalSensorState.repeatsShown].
-     */
-    val MAX_REPEATS: Int = 0
 
     /**
      * The reminder on screen was swiped or its hour is over without an answer: kept for a repeat (its marks and its
@@ -57,7 +52,8 @@ object CalReminderRepeat {
         if (s.repeatMinutes <= 0 || !CalReminderPolicy.inWindow(minuteOfDay, s)) return CalRepeatPhase.END
         // a window "all day" has no end: the repeats end where the next ordinary reminder may come (decision of 07.12)
         if (nowMs - state.lastShownMs >= s.minGapHours * CalReminderPolicy.HOUR_MS) return CalRepeatPhase.END
-        if (limitReached(state.repeatsShown, MAX_REPEATS)) return CalRepeatPhase.END
+        // "How many repeats" used up: the series ends, the reminder waits for its usual time (owner, 07.12)
+        if (limitReached(state.repeatsShown, s.maxRepeats)) return CalRepeatPhase.END
         val since = nowMs - state.unansweredMs
         return if (since < 0L || since >= s.repeatMinutes * CalReminderPolicy.MINUTE_MS) CalRepeatPhase.DUE
         else CalRepeatPhase.WAIT

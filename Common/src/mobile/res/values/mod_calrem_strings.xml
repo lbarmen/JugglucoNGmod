@@ -64,5 +64,8 @@
     <string name="mod_calrem_opt_valid">A level\'s calibration is fresh for</string>
     <string name="mod_calrem_opt_valid_hint">Days a point on a level counts as fresh</string>
     <string name="mod_calrem_opt_repeat">If not answered, remind after</string>
+    <string name="mod_calrem_opt_repeats">How many repeats</string>
+    <string name="mod_calrem_opt_repeats_hint">Then the reminder comes at its usual time.</string>
+    <string name="mod_calrem_no_limit">no limit</string>
     <string name="mod_calrem_opt_repeat_hint">If the reminder was swiped or went away by itself, with no \"Later, 2 h\", \"Not today\" or calibration, it comes back when glucose is steady and the time is within \"When\". It stops after \"Later, 2 h\", \"Not today\", a calibration or the end of the window.</string>
 </resources>

@@ -34,6 +34,7 @@ object CalReminderStore {
             secondPoint = p.getBoolean("c.secondPoint", d.secondPoint),
             levelValidDays = p.getInt("c.levelValidDays", d.levelValidDays),
             repeatMinutes = p.getInt("c.repeatMinutes", d.repeatMinutes),
+            maxRepeats = p.getInt("c.maxRepeats", d.maxRepeats),
         ).sanitized()
     } catch (t: Throwable) {
         CalReminderLog.w("settings not read (${t.javaClass.simpleName})")
@@ -59,6 +60,7 @@ object CalReminderStore {
             .putBoolean("c.secondPoint", v.secondPoint)
             .putInt("c.levelValidDays", v.levelValidDays)
             .putInt("c.repeatMinutes", v.repeatMinutes)
+            .putInt("c.maxRepeats", v.maxRepeats)
             .apply()
     }
 

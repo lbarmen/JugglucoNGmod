@@ -160,17 +160,56 @@ class CalReminderRepeatTest {
         assertEquals(CalRepeatPhase.WAIT, CalReminderRepeat.phase(s, swipedAgain, t0 + 2 * HOUR_MS + 30 * MINUTE_MS, noon + 150))
     }
 
+    /** The unanswered reminder after [n] repeats, each swiped an hour after the last showing. */
+    private fun swipedAfterRepeats(n: Int, set: CalReminderSettings = s): CalSensorState {
+        var st = CalReminderRepeat.unanswered(set, shownLow())
+        for (i in 1..n) {
+            st = CalReminderRepeat.unanswered(set, CalReminderRepeat.reshown(st, CalKind.LEVEL, CalLevel.LOW, t0 + i * HOUR_MS, 5L + i))
+        }
+        return st
+    }
+
     @Test
-    fun aLimitOfRepeatsIsPreparedButOff() {
-        assertEquals("no limit for now (asked)", 0, CalReminderRepeat.MAX_REPEATS)
+    fun howManyRepeatsIsASettingThreeByDefault() {
+        assertEquals(3, s.maxRepeats)
+        assertEquals(listOf(1, 2, 3, 5, 0), CalReminderSettings.MAX_REPEATS)
+        assertEquals("not a choice: the default", 3, s.copy(maxRepeats = 4).sanitized().maxRepeats)
+        assertEquals(0, s.copy(maxRepeats = 0).sanitized().maxRepeats)
         assertFalse(CalReminderRepeat.limitReached(10, 0))
         assertFalse(CalReminderRepeat.limitReached(1, 2))
         assertTrue(CalReminderRepeat.limitReached(2, 2))
-        // the count goes with the series
-        val again = CalReminderRepeat.reshown(CalReminderRepeat.unanswered(s, shownLow()), CalKind.LEVEL, CalLevel.LOW, t0 + HOUR_MS, 7)
-        val twice = CalReminderRepeat.reshown(CalReminderRepeat.unanswered(s, again), CalKind.LEVEL, CalLevel.LOW, t0 + 3 * HOUR_MS, 8)
+    }
+
+    @Test
+    fun theLimitUsedUpEndsTheSeries() {
+        val one = s.copy(maxRepeats = 1)
+        // one repeat shown and swiped: no more; the series ends and the reminder waits for its usual time
+        val afterOne = swipedAfterRepeats(1, one)
+        assertEquals(1, afterOne.repeatsShown)
+        assertEquals(CalRepeatPhase.END, CalReminderRepeat.phase(one, afterOne, t0 + 3 * HOUR_MS, noon + 180))
+        val ended = CalReminderRepeat.end(afterOne)
+        assertEquals(0, ended.repeatsShown)
+        assertEquals(t0, ended.lowAskedMs)
+        assertEquals("gap", CalReminderPolicy.gate(one, ended, t0 + 3 * HOUR_MS, noon + 180, true, 100))
+        // three: the second and third still come, not a fourth
+        assertEquals(CalRepeatPhase.DUE, CalReminderRepeat.phase(s, swipedAfterRepeats(2), t0 + 4 * HOUR_MS, noon + 240))
+        assertEquals(CalRepeatPhase.END, CalReminderRepeat.phase(s, swipedAfterRepeats(3), t0 + 5 * HOUR_MS, noon + 300))
+        // no limit: they go on
+        val none = s.copy(maxRepeats = 0)
+        assertEquals(CalRepeatPhase.DUE, CalReminderRepeat.phase(none, swipedAfterRepeats(6, none), t0 + 8 * HOUR_MS, 9 * 60 + 30))
+    }
+
+    @Test
+    fun theCountStartsAgainWithEachSeries() {
+        val twice = swipedAfterRepeats(2)
         assertEquals(2, twice.repeatsShown)
-        assertEquals(0, twice.clearPending().repeatsShown)
+        assertEquals("the end of a series", 0, CalReminderRepeat.end(twice).repeatsShown)
+        val onScreen = CalReminderRepeat.reshown(twice, CalKind.LEVEL, CalLevel.LOW, t0 + 3 * HOUR_MS, 9)
+        assertEquals(3, onScreen.repeatsShown)
+        assertEquals("Later", 0, CalReminderPolicy.later(onScreen, t0 + 3 * HOUR_MS).repeatsShown)
+        assertEquals("Not today", 0, CalReminderPolicy.notToday(s, onScreen, t0 + 3 * HOUR_MS, noon + 180).repeatsShown)
+        val typed = CalReminderPolicy.result(s, onScreen, t0 + 3 * HOUR_MS + 5 * MINUTE_MS, listOf(p(10, t0 + 3 * HOUR_MS, 4.5)))!!
+        assertEquals("a calibration", 0, CalReminderPolicy.afterResult(s, onScreen, typed, t0 + 3 * HOUR_MS + 5 * MINUTE_MS).repeatsShown)
     }
 
     @Test

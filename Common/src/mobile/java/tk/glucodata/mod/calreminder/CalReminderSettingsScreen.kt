@@ -56,7 +56,7 @@ fun CalReminderEntry(tint: Color) {
     )
 }
 
-/** The settings window's drawing: five settings in view, eight under "More". State and actions from the activity. */
+/** The settings window's drawing: five settings in view, nine under "More". State and actions from the activity. */
 @Composable
 fun CalReminderSettingsScreen(state: CalReminderSettingsState, actions: CalReminderSettingsActions) {
     val s = state.settings
@@ -152,6 +152,18 @@ private fun More(s: CalReminderSettings, isMmol: Boolean, change: (CalReminderSe
             },
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+    // the owner's 07.12: how many repeats; hidden while the repeat is off
+    if (s.repeatMinutes > 0) {
+        Choice(stringResource(R.string.mod_calrem_opt_repeats), stringResource(R.string.mod_calrem_opt_repeats_hint)) {
+            ConnectedButtonGroup(
+                options = CalReminderSettings.MAX_REPEATS,
+                selectedOption = s.maxRepeats,
+                onOptionSelected = { change(s.copy(maxRepeats = it)) },
+                label = { Text(if (it == 0) stringResource(R.string.mod_calrem_no_limit) else it.toString()) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
     Choice(stringResource(R.string.mod_calrem_opt_low)) {
         Levels(CalReminderSettings.LOW_MAX, s.lowMaxTenths, isMmol) { change(s.copy(lowMaxTenths = it)) }
