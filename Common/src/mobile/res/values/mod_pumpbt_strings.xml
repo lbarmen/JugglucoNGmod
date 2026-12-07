@@ -274,8 +274,8 @@
     <!-- %1$s - an interval: "15 min", "1 h" -->
     <string name="mod_pumpbt_repeat_every">Again after %1$s</string>
     <string name="mod_pumpbt_repeat_off">Do not repeat</string>
-    <string name="mod_pumpbt_repeat_off_short">No</string>
+    <string name="mod_pumpbt_repeat_off_short">Off</string>
     <!-- %1$d - hours -->
     <string name="mod_pumpbt_hours">%1$d h</string>
-    <string name="mod_pumpbt_repeat_hint">While the cause lasts, the notification comes again with its sound, even if you swiped it: no pump data, pump records not saved, the phone forgot the pump, Bluetooth is off after the helper. \"No\" - once. At night the phone\'s Do not disturb keeps it quiet.</string>
+    <string name="mod_pumpbt_repeat_hint">While the cause lasts, the notification comes again with its sound, even if you swiped it: \"No pump data for over … min\", \"Pump records are not saved\", \"The phone forgot the pump\" and \"Bluetooth is off\". \"Off\" - once. At night the phone\'s Do not disturb keeps it quiet.</string>
 </resources>

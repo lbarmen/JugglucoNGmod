@@ -190,6 +190,22 @@ class NotifyRepeatNotifierTest {
     }
 
     @Test
+    fun notSavedGoesOnRepeatingUntilAWriteWorksWhateverElseFailed() {
+        // critic 07.12: shown, and the next cycle ended with another failure - still repeated, until a good write
+        val failing = CareLinkState(CareLinkStatus.ERROR, now, now, CareLinkError(CareLinkErrorKind.WRITE, 0, "IOException"), null)
+        CareLinkNotifier.checkWrites(app, failing, now)
+        CareLinkNotifier.checkWrites(app, failing, now + 30 * min)
+        assertNotNull(shown(CareLinkNotifier.ID_WRITE_FAIL))
+        swipe(CareLinkNotifier.ID_WRITE_FAIL)
+        val other = CareLinkState(CareLinkStatus.ERROR, now + 40 * min, now, null, null)
+        store.write(other)
+        CareLinkNotifier.watchdogRound(app, now + 60 * min)
+        assertNull(shown(CareLinkNotifier.ID_WRITE_FAIL))
+        CareLinkNotifier.watchdogRound(app, now + 90 * min)
+        assertNotNull("still not written: repeated", shown(CareLinkNotifier.ID_WRITE_FAIL))
+    }
+
+    @Test
     fun turningTheSourceOffForgetsTheTimes() {
         noData(30)
         CareLinkNotifier.cancelAll(app)

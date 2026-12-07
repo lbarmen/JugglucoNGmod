@@ -73,7 +73,11 @@ object CareLinkNotifier {
      * Alive while the Bluetooth pump source is on.
      */
     internal fun checkWrites(context: Context, state: CareLinkState, nowMs: Long) {
-        val app = context.applicationContext
+        synchronized(checkLock) { writesLocked(context.applicationContext, state, nowMs) }
+    }
+
+    /** [checkWrites] under [checkLock]. */
+    private fun writesLocked(app: Context, state: CareLinkState, nowMs: Long) {
         if (!PumpSourceSwitch.bluetoothOn(app)) return
         val store = CareLinkStateStore(app)
         when {
@@ -85,7 +89,10 @@ object CareLinkNotifier {
                 }
                 if (store.writeFailShownAtMs != null) store.writeFailShownAtMs = null
             }
-            state.status == CareLinkStatus.ERROR && state.lastError?.kind == CareLinkErrorKind.WRITE -> {
+            // shown already: repeated until a cycle writes fine, whatever else the last cycle ended with (critic 07.12;
+            // today a failed cycle always carries WRITE - the only kind -, so this only guards a kind added later)
+            state.status != CareLinkStatus.OK &&
+                (state.lastError?.kind == CareLinkErrorKind.WRITE || store.writeFailShown) -> {
                 val since = store.writeFailSinceMs ?: nowMs.also { store.writeFailSinceMs = it }
                 val minutes = ((nowMs - since) / 60_000L).toInt()
                 val settings = CareLinkSettings(app)
@@ -114,53 +121,67 @@ object CareLinkNotifier {
                     nowMs: Long = CareLinkClock.now()) {
         val app = context.applicationContext
         try {
-            val store = CareLinkStateStore(app)
-            val settings = CareLinkSettings(app)
-            val live = PumpSourceSwitch.bluetoothOn(app)
-            val last = if (!live) null else
-                listOfNotNull(state.lastDataAtMs, PumpSourceSwitch.onSinceMs(app)?.plus(FIRST_DATA_MARGIN_MS)).maxOrNull()
-            val warnMin = warnMinInForce(settings)
-            val stale = live && last != null && nowMs - last >= warnMin * 60_000L
-            if (stale) {
-                if (!showOrRepeat(app, ID_NO_DATA, store.noDataShown, store.noDataShownAtMs, nowMs, settings) {
-                        store.noDataShownAtMs = nowMs
-                    }) return
-                val posted = post(app, ID_NO_DATA, app.getString(R.string.mod_carelink_no_data_title, warnMin),
-                    app.getString(R.string.mod_carelink_no_data_text))
-                if (posted != store.noDataShown) store.noDataShown = posted
-                if (posted) store.noDataShownAtMs = nowMs else if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
-            } else {
-                if (store.noDataShown) {
-                    cancel(app, ID_NO_DATA)
-                    store.noDataShown = false
-                }
-                if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
-            }
+            synchronized(checkLock) { noDataLocked(app, state, nowMs) }
         } catch (t: Throwable) {
             CareLinkLog.w("no-data check failed (${t.javaClass.simpleName})")
+        }
+    }
+
+    /** [checkNoData] under [checkLock]. */
+    private fun noDataLocked(app: Context, state: CareLinkState, nowMs: Long) {
+        val store = CareLinkStateStore(app)
+        val settings = CareLinkSettings(app)
+        val live = PumpSourceSwitch.bluetoothOn(app)
+        val last = if (!live) null else
+            listOfNotNull(state.lastDataAtMs, PumpSourceSwitch.onSinceMs(app)?.plus(FIRST_DATA_MARGIN_MS)).maxOrNull()
+        val warnMin = warnMinInForce(settings)
+        val stale = live && last != null && nowMs - last >= warnMin * 60_000L
+        if (stale) {
+            if (!showOrRepeat(app, ID_NO_DATA, store.noDataShown, store.noDataShownAtMs, nowMs, settings) {
+                    store.noDataShownAtMs = nowMs
+                }) return
+            val posted = post(app, ID_NO_DATA, app.getString(R.string.mod_carelink_no_data_title, warnMin),
+                app.getString(R.string.mod_carelink_no_data_text))
+            if (posted != store.noDataShown) store.noDataShown = posted
+            if (posted) store.noDataShownAtMs = nowMs else if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
+        } else {
+            if (store.noDataShown) {
+                cancel(app, ID_NO_DATA)
+                store.noDataShown = false
+            }
+            if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
         }
     }
 
     /**
      * The watchdog's round (every 5 min, no pump cycle needed; also a change of "Repeat notification"): "no data" as
      * [checkNoData]; "not saved" only while it is shown - its repeat, with the cause as the last cycle left it (its
-     * first showing still waits for a cycle). Each on its own.
+     * first showing still waits for a cycle). Each on its own. The state is read under [checkLock]: a pump cycle's
+     * checks at the same moment run before or after, never beside (critic 07.12: two sounds at once).
      */
     fun watchdogRound(context: Context, nowMs: Long = CareLinkClock.now()) {
         val app = context.applicationContext
-        val state = try {
-            CareLinkStateStore(app).read()
-        } catch (t: Throwable) {
-            CareLinkLog.w("state not read for the round (${t.javaClass.simpleName})")
-            return
+        synchronized(checkLock) {
+            val state = try {
+                CareLinkStateStore(app).read()
+            } catch (t: Throwable) {
+                CareLinkLog.w("state not read for the round (${t.javaClass.simpleName})")
+                return
+            }
+            try {
+                if (CareLinkStateStore(app).writeFailShown) checkWrites(app, state, nowMs)
+            } catch (t: Throwable) {
+                CareLinkLog.w("write repeat check failed (${t.javaClass.simpleName})")
+            }
+            checkNoData(app, state, nowMs) // has its own try; the lock is re-entrant
         }
-        try {
-            if (CareLinkStateStore(app).writeFailShown) checkWrites(app, state, nowMs)
-        } catch (t: Throwable) {
-            CareLinkLog.w("write repeat check failed (${t.javaClass.simpleName})")
-        }
-        checkNoData(app, state, nowMs) // has its own try
     }
+
+    /**
+     * One lock for [checkWrites], [checkNoData] and [watchdogRound]: the pump cycle (its own thread) and the watchdog's
+     * round may come at the same moment, and both would see "due" and post - two sounds (critic 07.12).
+     */
+    private val checkLock = Any()
 
     /**
      * The cause of notification [id] holds: post it now? Not shown yet - yes; shown, but the notifications or our

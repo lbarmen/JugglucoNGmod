@@ -116,6 +116,8 @@ data class CalSensorState(
      * repeat ([CalReminderRepeat], 07.12).
      */
     val unansweredMs: Long = 0L,
+    /** Repeats shown of the current unanswered reminder (for a limit, [CalReminderRepeat.MAX_REPEATS]). */
+    val repeatsShown: Int = 0,
 ) {
     fun askedMs(level: CalLevel): Long = when (level) {
         CalLevel.LOW -> lowAskedMs
@@ -163,6 +165,7 @@ data class CalSensorState(
     fun clearPending(): CalSensorState = copy(
         pendingSinceMs = 0L, pendingIdMark = 0L, shownKind = null, shownLevel = null,
         undoLastShownMs = 0L, undoKindMs = 0L, undoSecondLevel = null, undoSecondUntilMs = 0L, unansweredMs = 0L,
+        repeatsShown = 0,
     )
 }
 

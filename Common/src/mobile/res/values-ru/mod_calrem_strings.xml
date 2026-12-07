@@ -64,6 +64,6 @@
     <string name="mod_calrem_opt_second_hint">Один раз в ближайшие 12 ч напомнить о точке на другом уровне, даже если сегодня уже напоминали</string>
     <string name="mod_calrem_opt_valid">Калибровка уровня свежая</string>
     <string name="mod_calrem_opt_valid_hint">Сколько суток точка на уровне считается свежей</string>
-    <string name="mod_calrem_opt_repeat">Если не ответил — напомнить снова через</string>
-    <string name="mod_calrem_opt_repeat_hint">Смахнули или ушло само без «Позже», «Не сегодня» и калибровки — снова, когда сахар опять ровный и время в окне</string>
+    <string name="mod_calrem_opt_repeat">Если нет ответа, напомнить через</string>
+    <string name="mod_calrem_opt_repeat_hint">Если напоминание смахнули или оно пропало само, а «Позже», «Не сегодня» и калибровки не было — напомним снова, когда сахар ровный и время в «Когда можно». Прекращается после «Позже», «Не сегодня», калибровки и конца окна.</string>
 </resources>

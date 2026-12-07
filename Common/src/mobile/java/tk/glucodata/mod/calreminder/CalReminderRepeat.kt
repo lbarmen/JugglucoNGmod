@@ -32,6 +32,12 @@ enum class CalRepeatPhase {
 object CalReminderRepeat {
 
     /**
+     * At most this many repeats of one unanswered reminder; 0 - no limit (as now). Prepared for the owner's answer
+     * (07.12, asked); counted in [CalSensorState.repeatsShown].
+     */
+    val MAX_REPEATS: Int = 0
+
+    /**
      * The reminder on screen was swiped or its hour is over without an answer: kept for a repeat (its marks and its
      * undo), or - the repeat off - forgotten as before 07.12 ([CalSensorState.clearPending]). Nothing on screen -
      * unchanged.
@@ -51,10 +57,14 @@ object CalReminderRepeat {
         if (s.repeatMinutes <= 0 || !CalReminderPolicy.inWindow(minuteOfDay, s)) return CalRepeatPhase.END
         // a window "all day" has no end: the repeats end where the next ordinary reminder may come (decision of 07.12)
         if (nowMs - state.lastShownMs >= s.minGapHours * CalReminderPolicy.HOUR_MS) return CalRepeatPhase.END
+        if (limitReached(state.repeatsShown, MAX_REPEATS)) return CalRepeatPhase.END
         val since = nowMs - state.unansweredMs
         return if (since < 0L || since >= s.repeatMinutes * CalReminderPolicy.MINUTE_MS) CalRepeatPhase.DUE
         else CalRepeatPhase.WAIT
     }
+
+    /** [shown] repeats against a limit of [max] (0 - none). */
+    fun limitReached(shown: Int, max: Int): Boolean = max > 0 && shown >= max
 
     /** A calibration typed by hand since the unanswered reminder was shown: no repeat. */
     fun calibratedSince(state: CalSensorState, points: List<CalPoint>): Boolean =
@@ -68,8 +78,14 @@ object CalReminderRepeat {
 
     /**
      * The reminder shown again at [nowMs] as [kind] on [level] (waiting for a point above [idMark]): its undo goes back
-     * to before the first showing, and the "at most once per" mark stays at the first showing.
+     * to before the first showing; the "at most once per" mark and the kind's mark (the check's or the band's) stay at
+     * the time of the first showing - a repeat late in the day must not push the next check or band reminder later
+     * (critic 07.12); only the wait for a calibration ([CalSensorState.pendingSinceMs]) starts now. The band may have
+     * changed since the first showing (the glucose moved): the new band gets the first showing's time as well (the
+     * series is one reminder), the old band's mark goes back to before the series - it was never answered, so it may be
+     * asked for again once the daily limit allows (decision of 07.12).
      */
     fun reshown(state: CalSensorState, kind: CalKind, level: CalLevel, nowMs: Long, idMark: Long): CalSensorState =
-        base(state).shown(kind, level, nowMs, idMark).copy(lastShownMs = state.lastShownMs)
+        base(state).shown(kind, level, state.lastShownMs, idMark)
+            .copy(pendingSinceMs = nowMs, repeatsShown = state.repeatsShown + 1)
 }

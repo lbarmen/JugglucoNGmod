@@ -134,6 +134,22 @@ class CalReminderRepeatTest {
         assertEquals(t0 + 2 * HOUR_MS, again.pendingSinceMs)
         assertEquals(7L, again.pendingIdMark)
         assertEquals(0L, again.unansweredMs)
+        assertEquals(1, again.repeatsShown)
+        // the band's mark stays at the first showing too (critic 07.12)
+        assertEquals(t0, again.lowAskedMs)
+        // the check "after 1 day": a repeat at 20:00 does not push the next check to the next evening
+        val checkSet = s.copy(checkDays = 1)
+        val check = CalReminderRepeat.unanswered(checkSet, fresh.shown(CalKind.CHECK, CalLevel.MID, t0, 5))
+        val checkAgain = CalReminderRepeat.reshown(check, CalKind.CHECK, CalLevel.MID, t0 + 8 * HOUR_MS, 7)
+        assertEquals(t0, checkAgain.checkShownMs)
+        assertEquals(t0, checkAgain.lastShownMs)
+        assertEquals(t0 + 8 * HOUR_MS, checkAgain.pendingSinceMs)
+        // the band changed at the repeat: the new band gets the first showing's time, the old one goes back
+        val moved = CalReminderRepeat.reshown(swiped, CalKind.LEVEL, CalLevel.MID, t0 + 2 * HOUR_MS, 7)
+        assertEquals(t0, moved.midAskedMs)
+        assertEquals(0L, moved.lowAskedMs)
+        // its hour counts from the repeat: gone by itself, the next repeat counts from it
+        assertEquals(t0 + 2 * HOUR_MS, CalReminderRepeat.unanswered(s, moved).unansweredMs)
         // the next ordinary reminder may come 24 h after the first showing, not after the repeat
         val done = again.clearPending()
         assertEquals("gap", CalReminderPolicy.gate(s, done, t0 + 23 * HOUR_MS, noon, true, 100))
@@ -142,6 +158,19 @@ class CalReminderRepeatTest {
         val swipedAgain = CalReminderRepeat.unanswered(s, again)
         assertEquals(t0 + 2 * HOUR_MS, swipedAgain.unansweredMs)
         assertEquals(CalRepeatPhase.WAIT, CalReminderRepeat.phase(s, swipedAgain, t0 + 2 * HOUR_MS + 30 * MINUTE_MS, noon + 150))
+    }
+
+    @Test
+    fun aLimitOfRepeatsIsPreparedButOff() {
+        assertEquals("no limit for now (asked)", 0, CalReminderRepeat.MAX_REPEATS)
+        assertFalse(CalReminderRepeat.limitReached(10, 0))
+        assertFalse(CalReminderRepeat.limitReached(1, 2))
+        assertTrue(CalReminderRepeat.limitReached(2, 2))
+        // the count goes with the series
+        val again = CalReminderRepeat.reshown(CalReminderRepeat.unanswered(s, shownLow()), CalKind.LEVEL, CalLevel.LOW, t0 + HOUR_MS, 7)
+        val twice = CalReminderRepeat.reshown(CalReminderRepeat.unanswered(s, again), CalKind.LEVEL, CalLevel.LOW, t0 + 3 * HOUR_MS, 8)
+        assertEquals(2, twice.repeatsShown)
+        assertEquals(0, twice.clearPending().repeatsShown)
     }
 
     @Test

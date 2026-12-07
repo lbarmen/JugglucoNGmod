@@ -102,6 +102,7 @@ object CalReminderStore {
             undoSecondLevel = p.getString("s.undoSecondLevel", null)?.let { name -> CalLevel.entries.firstOrNull { it.name == name } },
             undoSecondUntilMs = p.getLong("s.undoSecondUntil", 0L),
             unansweredMs = p.getLong("s.unanswered", 0L),
+            repeatsShown = p.getInt("s.repeats", 0),
         )
     } catch (t: Throwable) {
         CalReminderLog.w("state not read (${t.javaClass.simpleName})")
@@ -128,6 +129,7 @@ object CalReminderStore {
             .putString("s.undoSecondLevel", s.undoSecondLevel?.name)
             .putLong("s.undoSecondUntil", s.undoSecondUntilMs)
             .putLong("s.unanswered", s.unansweredMs)
+            .putInt("s.repeats", s.repeatsShown)
             .commit()
     }
 }

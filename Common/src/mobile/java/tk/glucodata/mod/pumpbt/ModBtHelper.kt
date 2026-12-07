@@ -644,8 +644,16 @@ internal object ModBtHelper {
                     BtOffRound.REPEAT -> {
                         cancelBluetoothOff(app)
                         val shown = bluetoothOffNotice(app)
-                        if (shown) writeFile(app) { it.put(K_BT_OFF_AT, now) }
-                        journal(app, "helper: Bluetooth is still off - notice " + if (shown) "shown again" else "not shown (notifications off)")
+                        // not shown: the time stays, so the first round after the notifications are on again tells it;
+                        // the journal line only when that changes, not every 5 min (critic 07.12)
+                        if (shown) {
+                            writeFile(app) { it.put(K_BT_OFF_AT, now) }
+                            btOffNotShownTold = false
+                            journal(app, "helper: Bluetooth is still off - notice shown again")
+                        } else if (!btOffNotShownTold) {
+                            btOffNotShownTold = true
+                            journal(app, "helper: Bluetooth is still off - notice not shown (notifications or the pump channel off)")
+                        }
                     }
                 }
             } catch (t: Throwable) {
@@ -653,6 +661,9 @@ internal object ModBtHelper {
             }
         }
     }
+
+    /** The journal already says the repeat of "Bluetooth is off" could not be shown (this process; [io] only). */
+    private var btOffNotShownTold = false
 
     /** Bluetooth seen on: the "Bluetooth is off" case is over ([cancel] - its notice goes too). [io]. */
     private fun closeBluetoothOffCase(app: Context, cancel: Boolean) {
@@ -675,13 +686,15 @@ internal object ModBtHelper {
 
     /**
      * Bluetooth stayed off after a check: a notification whose tap opens Android's "turn Bluetooth on?" window. false -
-     * not shown (the app's notifications off, refused).
+     * not shown (the app's notifications or our channel off, refused).
      */
     private fun bluetoothOffNotice(app: Context): Boolean {
         try {
             val nm = app.getSystemService(NotificationManager::class.java) ?: return false
             if (!nm.areNotificationsEnabled()) return false
             CareLinkNotifier.ensureChannel(app)
+            // our channel turned off: Android would drop it silently (as CareLinkNotifier.post; critic 07.12)
+            if (CareLinkNotifier.channelOff(app)) return false
             val tap = PendingIntent.getActivity(
                 app, ID_BT_OFF,
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
