@@ -130,6 +130,8 @@ internal class PumpLink(
     private var advertiseToken = 0
     /** Android confirmed the current advertisement. */
     @Volatile private var advertisingOn = false
+    /** elapsedRealtime when Android confirmed the current advertisement; null - none (for the watchdog's restart). */
+    @Volatile private var advertisingSinceElapsed: Long? = null
     @Volatile private var sake: SakeServer? = null
     @Volatile private var pumpDevice: BluetoothDevice? = null
     /** [pumpDevice] has written to SAKE (not only read our device information). */
@@ -530,7 +532,30 @@ internal class PumpLink(
 
     /** For the watchdog: running, advertising, the pump connected (and since when), last cycle and last history read. */
     val health: PumpLinkHealth
-        get() = PumpLinkHealth(running, advertisingOn, pumpDevice != null, lastCycleAtMs, lastHistoryAtMs, pumpConnectedAtMs)
+        get() = PumpLinkHealth(
+            running, advertisingOn, pumpDevice != null, lastCycleAtMs, lastHistoryAtMs, pumpConnectedAtMs,
+            advertisingForMs = advertisingSinceElapsed?.takeIf { advertisingOn }?.let { SystemClock.elapsedRealtime() - it },
+            pairing = pairMode,
+        )
+
+    /**
+     * The watchdog, the pump away and our advertisement on for [tk.glucodata.mod.pumpbt.PumpBtWatchdogRules.ADVERT_RESTART_MS]:
+     * the advertisement is stopped and started again. Night of 07.12 (build 39): the pump stayed away 81 min while Android
+     * had confirmed our advertisement and nothing at all connected to our server; the pump's 55 other returns that week
+     * took 0.4-24 min. A fresh advertisement costs nothing, and the pump coming right after one tells that the phone's
+     * side had gone quiet. Not while pairing, with the pump connected (or connecting to our server), with another app's
+     * server in front, during a recovery or while our services are being added.
+     */
+    fun restartAdvertising() {
+        if (!running || !advertisingOn) return
+        val since = advertisingSinceElapsed ?: return
+        if (pairMode || pumpDevice != null || serverConnectedAt.keys.any { isPumpAddress(it) } || front != null ||
+            recoverScheduled || server == null || !servicesReady || pendingServices.isNotEmpty()
+        ) return
+        val min = (SystemClock.elapsedRealtime() - since) / 60_000
+        journal("advertising restarted by the watchdog: the pump away, the advertisement on for $min min (check of the phone's side)")
+        updateAdvertising()
+    }
 
     /**
      * Since when the pump is connected (wall clock, as [lastCycleAtMs]): set when [pumpDevice] goes from none to the
@@ -1493,6 +1518,7 @@ internal class PumpLink(
                 main.post {
                     if (token != advertiseToken) return@post
                     advertisingOn = true
+                    advertisingSinceElapsed = SystemClock.elapsedRealtime()
                     journal("advertising started: $what")
                 }
             }
@@ -1502,6 +1528,7 @@ internal class PumpLink(
                     if (token != advertiseToken) return@post
                     if (advertiseCallback === this) advertiseCallback = null
                     advertisingOn = false
+                    advertisingSinceElapsed = null
                     fail("advertising failed: ${PumpLinkRules.advertiseError(errorCode)}")
                 }
             }
@@ -1518,6 +1545,7 @@ internal class PumpLink(
     private fun stopAdvertising() {
         advertiseToken++
         advertisingOn = false
+        advertisingSinceElapsed = null
         val cb = advertiseCallback ?: return
         advertiseCallback = null
         try {
@@ -3296,4 +3324,8 @@ internal data class PumpLinkHealth(
     val lastCycleAtMs: Long?,
     val lastHistoryAtMs: Long?,
     val connectedAtMs: Long? = null,
+    /** How long Android has confirmed the current advertisement (by the uptime clock, not the wall clock); null - none. */
+    val advertisingForMs: Long? = null,
+    /** Advertising for pairing (FE82), not for the paired pump's return. */
+    val pairing: Boolean = false,
 )

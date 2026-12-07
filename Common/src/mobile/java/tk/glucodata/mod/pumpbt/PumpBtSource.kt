@@ -656,6 +656,9 @@ internal object PumpBtSource {
     /** Drop the link and advertise again. */
     fun reconnect() = onMain { link?.reconnect() }
 
+    /** The watchdog: the pump away 10 min and more - the advertisement for its return started anew. */
+    fun restartAdvertising() = onMain { link?.restartAdvertising() }
+
     /** The window's "Call the pump anyway" with another app's server in front of ours (build 17). */
     fun acceptFront(context: Context) {
         attach(context)

@@ -23,7 +23,7 @@ import tk.glucodata.mod.pumpbt.ble.PumpLinkHealth
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** What one watchdog round does with the link (series brief, decision 2). */
-internal enum class WatchdogAction { NONE, ENSURE_ADVERTISING, READ_NOW, RECONNECT }
+internal enum class WatchdogAction { NONE, ENSURE_ADVERTISING, RESTART_ADVERTISING, READ_NOW, RECONNECT }
 
 /**
  * One watchdog round as the rules see it. [connectedSeenAtMs] - the watchdog's own mark, for a link that does not tell
@@ -83,6 +83,13 @@ internal object PumpBtWatchdogRules {
     const val RECONNECT_AFTER_MS = 15 * 60_000L
     const val REMIND_MS = 24 * 3_600_000L
 
+    /**
+     * The pump away and the advertisement for its return on this long: the advertisement is started anew (night of
+     * 07.12: 81 min without the pump while Android had confirmed it; the owner's "yes" 07.12). Rounds every 5 min, so
+     * a restart comes 10-15 min after the last one.
+     */
+    const val ADVERT_RESTART_MS = 10 * 60_000L
+
     fun decide(i: WatchdogInput): WatchdogDecision {
         if (!i.sourceOn) {
             return WatchdogDecision(WatchdogAction.NONE, null, remind = false, remindedAtMs = i.remindedAtMs, checkNoData = false, keepArmed = false)
@@ -94,7 +101,10 @@ internal object PumpBtWatchdogRules {
         var quietMs: Long? = null
         val action = when {
             h == null || !h.running -> WatchdogAction.ENSURE_ADVERTISING // started at once
-            !h.connected && h.advertising -> WatchdogAction.ENSURE_ADVERTISING // advertising: the source leaves it alone
+            // advertising for the pump's return for 10 min and more: started anew; otherwise the source leaves it alone
+            !h.connected && h.advertising ->
+                if (!h.pairing && (h.advertisingForMs ?: 0L) >= ADVERT_RESTART_MS) WatchdogAction.RESTART_ADVERTISING
+                else WatchdogAction.ENSURE_ADVERTISING
             !h.connected -> if (i.noAdvertSeenAtMs != null) {
                 WatchdogAction.ENSURE_ADVERTISING // the second round in a row without an advertisement
             } else {
@@ -166,6 +176,9 @@ internal interface PumpBtWatchdogActions {
     /** A stopped link is started; a running one, also one still setting up, is left alone. */
     fun startLink(context: Context)
     fun ensureAdvertising(context: Context)
+
+    /** The advertisement for the pump's return stopped and started anew (the link checks it may, and writes the line). */
+    fun restartAdvertising()
     fun readNow()
     fun reconnect()
     fun checkNoData(context: Context)
@@ -197,6 +210,7 @@ internal object SourceWatchdogActions : PumpBtWatchdogActions {
     }
 
     override fun ensureAdvertising(context: Context) = PumpBtSource.ensureAdvertising(context)
+    override fun restartAdvertising() = PumpBtSource.restartAdvertising()
     override fun readNow() = PumpBtSource.readNow()
     override fun reconnect() = PumpBtSource.reconnect()
     override fun checkNoData(context: Context) = CareLinkNotifier.checkNoData(context)
@@ -349,6 +363,7 @@ internal object PumpBtWatchdog {
         val quietMin = (d.quietMs ?: 0L) / 60_000
         when (d.action) {
             WatchdogAction.ENSURE_ADVERTISING -> a.ensureAdvertising(app)
+            WatchdogAction.RESTART_ADVERTISING -> a.restartAdvertising()
             WatchdogAction.READ_NOW -> {
                 PumpBtJournal.add("watchdog: connected, nothing read for $quietMin min - read now")
                 a.readNow()
