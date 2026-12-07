@@ -549,13 +549,34 @@ internal class PumpLink(
     fun restartAdvertising() {
         if (!running || !advertisingOn) return
         val since = advertisingSinceElapsed ?: return
-        if (pairMode || pumpDevice != null || serverConnectedAt.keys.any { isPumpAddress(it) } || front != null ||
-            recoverScheduled || server == null || !servicesReady || pendingServices.isNotEmpty()
-        ) return
-        val min = (SystemClock.elapsedRealtime() - since) / 60_000
+        val now = SystemClock.elapsedRealtime()
+        val min = (now - since) / 60_000
+        // the pump may come under another (random) address and is identified only after its handshake: any device on our
+        // server for less than a minute may be the pump on its way (critic, 07.12)
+        val skip = when {
+            pairMode -> "pairing"
+            pumpDevice != null || serverConnectedAt.keys.any { isPumpAddress(it) } -> "the pump on our server"
+            serverConnectedAt.values.any { now - it < RESTART_QUIET_MS } -> "a device connected less than a minute ago"
+            front != null -> "another app's server in front"
+            recoverScheduled -> "a recovery is due"
+            server == null || !servicesReady || pendingServices.isNotEmpty() -> "our server not ready"
+            else -> null
+        }
+        if (skip != null) {
+            // a skip that repeats (a mark left on the server) must be seen in the journal, but not every 5 min
+            if (restartSkipLineAt.let { it == null || now - it >= RESTART_SKIP_LINE_MS }) {
+                restartSkipLineAt = now
+                journal("advertising not restarted by the watchdog: $skip (the advertisement on for $min min)")
+            }
+            return
+        }
+        restartSkipLineAt = null
         journal("advertising restarted by the watchdog: the pump away, the advertisement on for $min min (check of the phone's side)")
         updateAdvertising()
     }
+
+    /** elapsedRealtime of the last "not restarted" line; null - the last watchdog call restarted. */
+    private var restartSkipLineAt: Long? = null
 
     /**
      * Since when the pump is connected (wall clock, as [lastCycleAtMs]): set when [pumpDevice] goes from none to the
@@ -3258,6 +3279,12 @@ internal class PumpLink(
         /** Our services, to tell their handles apart in onServiceAdded (build 17). */
         private val SAKE_SERVICE_UUID = PumpUuid.parse(PumpUuid.SAKE_SERVICE)
         private val INFO_SERVICE_UUID = PumpUuid.parse(PumpUuid.APP_DEVICE_INFO_SERVICE)
+
+        /** The watchdog's advertisement restart waits this long after any device connected to our server. */
+        private const val RESTART_QUIET_MS = 60_000L
+
+        /** "Advertising not restarted" is written at most this often. */
+        private const val RESTART_SKIP_LINE_MS = 30 * 60_000L
 
         /** Stages an advertisement start may replace (not the pump's own stages, not LOST). */
         private val ADVERTISE_STAGES = setOf(

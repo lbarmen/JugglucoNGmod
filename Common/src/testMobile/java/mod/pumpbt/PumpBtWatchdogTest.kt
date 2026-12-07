@@ -156,6 +156,8 @@ class PumpBtWatchdogRulesTest {
         assertEquals(WatchdogAction.ENSURE_ADVERTISING, PumpBtWatchdogRules.decide(input(health = adv(60 * MIN, pairing = true))).action)
         // connected or not advertising: the old branches
         assertEquals(WatchdogAction.NONE, PumpBtWatchdogRules.decide(input(health = adv(60 * MIN).copy(connected = true, advertising = false))).action)
+        // connected with a stale "advertising" flag (the controller ended it on the connection): the connection rules
+        assertEquals(WatchdogAction.NONE, PumpBtWatchdogRules.decide(input(health = adv(60 * MIN).copy(connected = true))).action)
         assertEquals(WatchdogAction.NONE, PumpBtWatchdogRules.decide(input(health = adv(60 * MIN).copy(advertising = false))).action)
     }
 
