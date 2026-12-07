@@ -41,6 +41,8 @@ data class CalReminderSettings(
     val secondPoint: Boolean = true,
     /** A band's calibration counts as fresh this many days. */
     val levelValidDays: Int = 7,
+    /** "If not answered, remind again after" (07.12), minutes; 0 - not ([CalReminderRepeat]). */
+    val repeatMinutes: Int = 60,
 ) {
     /** Checks in a row the steady rule needs: one per [CalReminderPolicy.HEAVY_GAP_MS]. */
     val stableChecks: Int get() = (stableMinutes / 5).coerceAtLeast(2)
@@ -58,6 +60,7 @@ data class CalReminderSettings(
         stableMinutes = stableMinutes.takeIf { it in STABLE_MINUTES } ?: DEFAULT.stableMinutes,
         okTenths = okTenths.takeIf { it in OK_TENTHS } ?: DEFAULT.okTenths,
         levelValidDays = levelValidDays.takeIf { it in LEVEL_VALID_DAYS } ?: DEFAULT.levelValidDays,
+        repeatMinutes = repeatMinutes.takeIf { it in REPEAT_MINUTES } ?: DEFAULT.repeatMinutes,
     )
 
     companion object {
@@ -72,6 +75,7 @@ data class CalReminderSettings(
         val STABLE_MINUTES = listOf(10, 15, 20, 30)
         val OK_TENTHS = listOf(0, 5, 10, 15)
         val LEVEL_VALID_DAYS = listOf(3, 5, 7, 10)
+        val REPEAT_MINUTES = listOf(0, 30, 60, 120, 240)
     }
 }
 
@@ -106,6 +110,12 @@ data class CalSensorState(
     val undoKindMs: Long = 0L,
     val undoSecondLevel: CalLevel? = null,
     val undoSecondUntilMs: Long = 0L,
+    /**
+     * A reminder nobody answered (swiped, or its hour over, without "Later", "Not today" or a calibration): when it was
+     * last shown; 0 - none. Its marks, [shownKind] / [shownLevel], the `undo*` fields and [pendingIdMark] stay for the
+     * repeat ([CalReminderRepeat], 07.12).
+     */
+    val unansweredMs: Long = 0L,
 ) {
     fun askedMs(level: CalLevel): Long = when (level) {
         CalLevel.LOW -> lowAskedMs
@@ -146,10 +156,13 @@ data class CalSensorState(
         CalLevel.HIGH -> copy(highAskedMs = nowMs)
     }
 
-    /** No longer waiting for a calibration; the reminder on screen is forgotten (no undo after this). */
+    /**
+     * No longer waiting for a calibration; the reminder on screen is forgotten (no undo after this), an unanswered one
+     * too (no repeat).
+     */
     fun clearPending(): CalSensorState = copy(
         pendingSinceMs = 0L, pendingIdMark = 0L, shownKind = null, shownLevel = null,
-        undoLastShownMs = 0L, undoKindMs = 0L, undoSecondLevel = null, undoSecondUntilMs = 0L,
+        undoLastShownMs = 0L, undoKindMs = 0L, undoSecondLevel = null, undoSecondUntilMs = 0L, unansweredMs = 0L,
     )
 }
 
@@ -346,6 +359,8 @@ object CalReminderPolicy {
      * the second point itself, or a lasting difference would chain them past the daily limit (critic 06.12).
      */
     fun afterResult(s: CalReminderSettings, state: CalSensorState, res: CalResult, nowMs: Long): CalSensorState {
+        // the hour over without a calibration: not answered - it may come again (07.12)
+        if (res is CalResult.Expired) return CalReminderRepeat.unanswered(s, state)
         val cleared = state.clearPending()
         return if (res is CalResult.Off && s.secondPoint && state.shownKind != CalKind.SECOND) {
             cleared.copy(secondLevel = res.other, secondUntilMs = nowMs + SECOND_WINDOW_MS)

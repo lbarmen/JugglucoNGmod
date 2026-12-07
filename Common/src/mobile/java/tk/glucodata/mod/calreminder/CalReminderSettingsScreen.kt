@@ -56,7 +56,7 @@ fun CalReminderEntry(tint: Color) {
     )
 }
 
-/** The settings window's drawing: five settings in view, seven under "More". State and actions from the activity. */
+/** The settings window's drawing: five settings in view, eight under "More". State and actions from the activity. */
 @Composable
 fun CalReminderSettingsScreen(state: CalReminderSettingsState, actions: CalReminderSettingsActions) {
     val s = state.settings
@@ -132,6 +132,24 @@ private fun More(s: CalReminderSettings, isMmol: Boolean, change: (CalReminderSe
             selectedOption = s.minGapHours,
             onOptionSelected = { change(s.copy(minGapHours = it)) },
             label = { Text(stringResource(R.string.mod_calrem_hours, it)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    // 07.12: a reminder swiped or gone by itself comes again ([CalReminderRepeat])
+    Choice(stringResource(R.string.mod_calrem_opt_repeat), stringResource(R.string.mod_calrem_opt_repeat_hint)) {
+        ConnectedButtonGroup(
+            options = CalReminderSettings.REPEAT_MINUTES,
+            selectedOption = s.repeatMinutes,
+            onOptionSelected = { change(s.copy(repeatMinutes = it)) },
+            label = {
+                Text(
+                    when {
+                        it == 0 -> stringResource(R.string.mod_calrem_off)
+                        it < 60 -> stringResource(R.string.mod_calrem_minutes, it)
+                        else -> stringResource(R.string.mod_calrem_hours, it / 60)
+                    },
+                )
+            },
             modifier = Modifier.fillMaxWidth(),
         )
     }

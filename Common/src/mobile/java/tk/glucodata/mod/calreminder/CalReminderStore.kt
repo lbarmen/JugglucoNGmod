@@ -33,6 +33,7 @@ object CalReminderStore {
             okTenths = p.getInt("c.okTenths", d.okTenths),
             secondPoint = p.getBoolean("c.secondPoint", d.secondPoint),
             levelValidDays = p.getInt("c.levelValidDays", d.levelValidDays),
+            repeatMinutes = p.getInt("c.repeatMinutes", d.repeatMinutes),
         ).sanitized()
     } catch (t: Throwable) {
         CalReminderLog.w("settings not read (${t.javaClass.simpleName})")
@@ -57,6 +58,7 @@ object CalReminderStore {
             .putInt("c.okTenths", v.okTenths)
             .putBoolean("c.secondPoint", v.secondPoint)
             .putInt("c.levelValidDays", v.levelValidDays)
+            .putInt("c.repeatMinutes", v.repeatMinutes)
             .apply()
     }
 
@@ -99,6 +101,7 @@ object CalReminderStore {
             undoKindMs = p.getLong("s.undoKind", 0L),
             undoSecondLevel = p.getString("s.undoSecondLevel", null)?.let { name -> CalLevel.entries.firstOrNull { it.name == name } },
             undoSecondUntilMs = p.getLong("s.undoSecondUntil", 0L),
+            unansweredMs = p.getLong("s.unanswered", 0L),
         )
     } catch (t: Throwable) {
         CalReminderLog.w("state not read (${t.javaClass.simpleName})")
@@ -124,6 +127,7 @@ object CalReminderStore {
             .putLong("s.undoKind", s.undoKindMs)
             .putString("s.undoSecondLevel", s.undoSecondLevel?.name)
             .putLong("s.undoSecondUntil", s.undoSecondUntilMs)
+            .putLong("s.unanswered", s.unansweredMs)
             .commit()
     }
 }

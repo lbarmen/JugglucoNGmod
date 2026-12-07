@@ -157,7 +157,8 @@ object CalReminderNotifier {
 
 /**
  * The reminder's buttons and its swipe: "Later, 2 h", "Not today" (until the window opens again), gone (swiped - no
- * longer waiting for a calibration). Only our own PendingIntents reach it (not exported).
+ * longer waiting for a calibration; since 07.12 not answered, so it may come again - [CalReminderRepeat]). Only our
+ * own PendingIntents reach it (not exported).
  */
 class CalReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -180,7 +181,9 @@ class CalReminderReceiver : BroadcastReceiver() {
                     CalReminderLog.i("not today")
                 }
                 CalReminderNotifier.ACTION_GONE -> {
-                    CalReminderStore.update(app, sensor) { it.clearPending() }
+                    // no longer waiting for a calibration; not answered - it may come again (07.12, CalReminderRepeat)
+                    val s = CalReminderStore.settings(app)
+                    CalReminderStore.update(app, sensor) { CalReminderRepeat.unanswered(s, it) }
                     CalReminderLog.i("swiped")
                 }
             }

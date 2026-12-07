@@ -56,4 +56,25 @@ class CalReminderStoreTest {
         CalReminderStore.update(context, "BBB") { it.copy(lastShownMs = 5) }
         assertEquals(CalSensorState(sensor = "AAA"), CalReminderStore.state(context, "AAA"))
     }
+
+    @Test
+    fun anUnansweredReminderAndTheRepeatSettingOutliveARestart() {
+        // 07.12: the repeat of a reminder nobody answered
+        assertEquals(60, CalReminderStore.settings(context).repeatMinutes)
+        CalReminderStore.saveSettings(context, CalReminderSettings(repeatMinutes = 120))
+        assertEquals(120, CalReminderStore.settings(context).repeatMinutes)
+        val t = 100L * CalReminderPolicy.DAY_MS
+        val s = CalReminderStore.settings(context)
+        CalReminderStore.update(context, "AAA") {
+            tk.glucodata.mod.calreminder.CalReminderRepeat.unanswered(
+                s, it.shown(tk.glucodata.mod.calreminder.CalKind.LEVEL, CalLevel.HIGH, t, 9),
+            )
+        }
+        val read = CalReminderStore.state(context, "AAA")
+        assertEquals(t, read.unansweredMs)
+        assertEquals(0L, read.pendingSinceMs)
+        assertEquals(9L, read.pendingIdMark)
+        assertEquals(tk.glucodata.mod.calreminder.CalKind.LEVEL, read.shownKind)
+        assertEquals(CalLevel.HIGH, read.shownLevel)
+    }
 }

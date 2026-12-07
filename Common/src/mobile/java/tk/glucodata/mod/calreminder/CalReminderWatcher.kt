@@ -121,14 +121,28 @@ object CalReminderWatcher {
                 }
             }
 
+            // a reminder nobody answered (07.12): after the interval it is judged again, as if it had not been shown
+            val minute = CalReminderNotifier.minuteOfDay()
+            var repeat = false
+            when (CalReminderRepeat.phase(s, state, now, minute)) {
+                CalRepeatPhase.NONE -> {}
+                CalRepeatPhase.WAIT -> return note("unanswered: repeat later")
+                CalRepeatPhase.END -> {
+                    CalReminderStore.update(app, sensor.serial) { CalReminderRepeat.end(it) }
+                    return note("unanswered: no repeat (off, window or gap over)")
+                }
+                CalRepeatPhase.DUE -> repeat = true
+            }
+            val judged = if (repeat) CalReminderRepeat.base(state) else state
+
             val reason = CalReminderPolicy.gate(
-                s, state, now, CalReminderNotifier.minuteOfDay(), sensor.ok, sensor.ageHours,
+                s, judged, now, minute, sensor.ok, sensor.ageHours,
             )
             if (reason != null) {
                 if (reason == "sensor") return note("sensor ${sensor.why}")
-                return note(reason)
+                return note(if (repeat) "repeat: $reason" else reason)
             }
-            if (state.pendingSinceMs > 0L) return note("waiting")
+            if (judged.pendingSinceMs > 0L) return note("waiting")
             if (now - lastHeavyMs < CalReminderPolicy.HEAVY_GAP_MS) return
             lastHeavyMs = now
             countHeavy(now)
@@ -142,15 +156,24 @@ object CalReminderWatcher {
             if (!ok) return note(if (reading.why.isNotEmpty()) reading.why else "out of range")
             if (streak < s.stableChecks) return note("steady $streak/${s.stableChecks}")
 
-            when (val d = CalReminderPolicy.choose(s, state, now, reading.mmol, CalReminderInputs.points(sensor.serial))) {
-                is CalDecision.Wait -> note(d.reason)
+            val all = CalReminderInputs.points(sensor.serial)
+            // a calibration typed since the unanswered reminder: that was the answer - no repeat
+            if (repeat && CalReminderRepeat.calibratedSince(state, all)) {
+                CalReminderStore.update(app, sensor.serial) { CalReminderRepeat.end(it) }
+                return note("unanswered: calibrated since, no repeat")
+            }
+            when (val d = CalReminderPolicy.choose(s, judged, now, reading.mmol, all)) {
+                is CalDecision.Wait -> note(if (repeat) "repeat: ${d.reason}" else d.reason)
                 is CalDecision.Remind -> {
                     val mark = CalReminderInputs.idMark()
                     val shown = CalReminderNotifier.postReminder(app, d, reading.mmol)
                     if (shown) {
-                        CalReminderStore.update(app, sensor.serial) { it.shown(d.kind, d.level, now, mark) }
+                        CalReminderStore.update(app, sensor.serial) {
+                            if (repeat) CalReminderRepeat.reshown(it, d.kind, d.level, now, mark)
+                            else it.shown(d.kind, d.level, now, mark)
+                        }
                         lastReason = null
-                        CalReminderLog.i("remind ${d.kind} ${d.level} days=${d.daysSince}")
+                        CalReminderLog.i("remind ${d.kind} ${d.level} days=${d.daysSince}" + if (repeat) " (repeat)" else "")
                     } else {
                         note("remind ${d.kind} not shown: notifications off")
                     }
