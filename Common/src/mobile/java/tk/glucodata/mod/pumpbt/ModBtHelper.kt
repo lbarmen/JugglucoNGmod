@@ -32,7 +32,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import tk.glucodata.R
+import tk.glucodata.mod.carelink.BtOffRound
 import tk.glucodata.mod.carelink.CareLinkNotifier
+import tk.glucodata.mod.carelink.CareLinkSettings
+import tk.glucodata.mod.carelink.NotifyRepeatRules
 import tk.glucodata.mod.pumpbt.ModBtHelperRules.Auto
 import tk.glucodata.mod.pumpbt.ModBtHelperRules.Kind
 import tk.glucodata.mod.pumpbt.ModBtHelperRules.Mode
@@ -148,6 +151,8 @@ internal object ModBtHelper {
     private const val K_FRONT_AT = "front_restart_at"
     private const val K_FRONT_AWAIT = "front_await"
     private const val K_UPDATED_AT = "app_updated_at"
+    /** The open "Bluetooth is off" case: when its notice was last shown (07.12); absent - no case open. */
+    private const val K_BT_OFF_AT = "bt_off_notice_at"
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -605,10 +610,77 @@ internal object ModBtHelper {
         }
     }
 
-    /** Bluetooth stayed off after a check: a notification whose tap opens Android's "turn Bluetooth on?" window. */
-    private fun bluetoothOffNotice(app: Context) {
+    /**
+     * A cycle ended with Bluetooth off ([io]): "Bluetooth is off" for a new case at once, within an open case only as
+     * its repeat ([NotifyRepeatRules.bluetoothOffAfterCheck]; before 07.12 after every cycle). The case is open while the
+     * time of its last notice is kept ([K_BT_OFF_AT]); [onSeen] - Bluetooth was on when this cycle began.
+     */
+    private fun bluetoothOffAfterCheck(app: Context, onSeen: Boolean, nowMs: Long, what: String) {
+        val caseAt = readFile(app).optLong(K_BT_OFF_AT, -1L).takeIf { it >= 0 }
+        if (!NotifyRepeatRules.bluetoothOffAfterCheck(caseAt, onSeen, nowMs, repeatMin(app))) {
+            journal(app, "helper: Bluetooth is still off after the $what - notice already shown, not repeated yet")
+            return
+        }
+        journal(app, "helper: Bluetooth is still off after the $what - notice to turn it on")
+        if (caseAt != null && !onSeen) cancelBluetoothOff(app)
+        if (bluetoothOffNotice(app)) writeFile(app) { it.put(K_BT_OFF_AT, nowMs) }
+        else if (onSeen && caseAt != null) writeFile(app) { it.remove(K_BT_OFF_AT) }
+    }
+
+    /**
+     * The watchdog's round (every 5 min with the pump source on; also a change of "Repeat notification"): an open
+     * "Bluetooth is off" case - Bluetooth on again: the case is over and its notice goes; still off and the interval
+     * passed: the notice again, with its sound. Nothing else is read (one small file).
+     */
+    fun bluetoothOffRound(context: Context) {
+        val app = context.applicationContext
+        io.execute {
+            try {
+                val caseAt = readFile(app).optLong(K_BT_OFF_AT, -1L).takeIf { it >= 0 } ?: return@execute
+                val now = System.currentTimeMillis()
+                when (NotifyRepeatRules.bluetoothOffRound(caseAt, bluetoothOn(app), now, repeatMin(app))) {
+                    BtOffRound.NONE -> {}
+                    BtOffRound.CLOSE -> closeBluetoothOffCase(app, cancel = true)
+                    BtOffRound.REPEAT -> {
+                        cancelBluetoothOff(app)
+                        val shown = bluetoothOffNotice(app)
+                        if (shown) writeFile(app) { it.put(K_BT_OFF_AT, now) }
+                        journal(app, "helper: Bluetooth is still off - notice " + if (shown) "shown again" else "not shown (notifications off)")
+                    }
+                }
+            } catch (t: Throwable) {
+                PumpBtLog.w("helper: Bluetooth notice round failed (${t.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** Bluetooth seen on: the "Bluetooth is off" case is over ([cancel] - its notice goes too). [io]. */
+    private fun closeBluetoothOffCase(app: Context, cancel: Boolean) {
+        if (!readFile(app).has(K_BT_OFF_AT)) return
+        writeFile(app) { it.remove(K_BT_OFF_AT) }
+        if (cancel) cancelBluetoothOff(app)
+        journal(app, "helper: Bluetooth is on again - the \"Bluetooth is off\" case is over")
+    }
+
+    private fun cancelBluetoothOff(app: Context) {
+        runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(ID_BT_OFF) }
+    }
+
+    /** "Repeat notification" of the pump window (minutes, 0 - off); the default when it cannot be read. */
+    private fun repeatMin(app: Context): Int = try {
+        CareLinkSettings(app).repeatMin
+    } catch (_: Throwable) {
+        NotifyRepeatRules.DEFAULT_MIN
+    }
+
+    /**
+     * Bluetooth stayed off after a check: a notification whose tap opens Android's "turn Bluetooth on?" window. false -
+     * not shown (the app's notifications off, refused).
+     */
+    private fun bluetoothOffNotice(app: Context): Boolean {
         try {
-            val nm = app.getSystemService(NotificationManager::class.java) ?: return
+            val nm = app.getSystemService(NotificationManager::class.java) ?: return false
+            if (!nm.areNotificationsEnabled()) return false
             CareLinkNotifier.ensureChannel(app)
             val tap = PendingIntent.getActivity(
                 app, ID_BT_OFF,
@@ -626,8 +698,10 @@ internal object ModBtHelper {
                 .setContentIntent(tap)
                 .build()
             nm.notify(ID_BT_OFF, n)
+            return true
         } catch (t: Throwable) {
             PumpBtLog.w("helper: Bluetooth notice refused (${t.javaClass.simpleName})")
+            return false
         }
     }
 
@@ -874,9 +948,13 @@ internal object ModBtHelper {
                 // the helper turned Bluetooth off and it is not on again (its process died mid-cycle, ...): say so with
                 // Android's own "turn Bluetooth on?" window - the sensor and the pump need it (critic 05.12); after an
                 // automatic restart that is its notice too (step 2)
-                if (a == ModBtHelperRules.OK && !bluetoothOn(app)) {
-                    journal(app, "helper: Bluetooth is still off after the ${ModBtHelperRules.label(mode)} - notice to turn it on")
-                    bluetoothOffNotice(app)
+                // since 07.12 once per case (Bluetooth seen on - before this cycle turned it off, or now - ends a case),
+                // again every "Repeat notification" interval while it stays off ([bluetoothOffRound])
+                val btOn = bluetoothOn(app)
+                if (a == ModBtHelperRules.OK && !btOn) {
+                    runCatching { bluetoothOffAfterCheck(app, onSeen = off != null, nowMs = now, what = ModBtHelperRules.label(mode)) }
+                } else if (btOn) {
+                    runCatching { closeBluetoothOffCase(app, cancel = true) }
                 }
                 if (ModBtHelperRules.automatic(mode)) runCatching { autoFinished(app, mode, verdict, now) }
                 main.post {

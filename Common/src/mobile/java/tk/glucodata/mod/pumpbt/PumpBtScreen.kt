@@ -116,6 +116,8 @@ internal class PumpBtScreenActions(
     val onPumpRead: () -> Unit,
     // settings ([PumpBtSettingsModel]) and the phone ([PumpBtActivity])
     val onWarnAfter: (Int) -> Unit,
+    /** "Repeat notification", minutes (0 - off; 07.12). */
+    val onRepeat: (Int) -> Unit,
     val onInsulin: (Long) -> Unit,
     val onWriteCarbs: (Boolean) -> Unit,
     val onNightscout: (Boolean) -> Unit,

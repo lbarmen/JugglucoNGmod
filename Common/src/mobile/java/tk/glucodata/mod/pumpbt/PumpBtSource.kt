@@ -40,6 +40,7 @@ import tk.glucodata.mod.carelink.IntakeResult
 import tk.glucodata.mod.carelink.PumpNow
 import tk.glucodata.mod.carelink.IntakeOutcome
 import tk.glucodata.mod.carelink.IntakeSource
+import tk.glucodata.mod.carelink.NotifyRepeatRules
 import tk.glucodata.mod.carelink.PumpSourceSwitch
 import tk.glucodata.mod.iob.ModIob
 import tk.glucodata.mod.pumpbt.ble.PumpBtAdapterName
@@ -799,6 +800,18 @@ internal object PumpBtSource {
     fun bondLostUntold(): Boolean = _state.value.bondLost && store?.alerts?.bondLostTold == false
 
     /**
+     * "The phone forgot the pump" is to be told: not delivered yet ([bondLostUntold]) or its repeat is due (07.12,
+     * [NotifyRepeatRules]) - the watchdog then checks the bond again, which tells it.
+     */
+    fun bondLostToTell(): Boolean {
+        if (!_state.value.bondLost) return false
+        val a = store?.alerts ?: return false
+        if (!a.bondLostTold) return true
+        val c = app ?: return false
+        return NotifyRepeatRules.repeatDue(a.bondLostToldAtMs, CareLinkClock.now(), repeatMin(c))
+    }
+
+    /**
      * A pump's address is kept (the starter: someone who uses the source) - read only: the process's store when there is
      * one, else the link state file or the old preferences, without making the file (critic of the joints 2, N-5).
      */
@@ -1004,26 +1017,47 @@ internal object PumpBtSource {
         } ?: emptyList()
     }
 
-    /** [checkBondedLocked] after the phone was asked: [bonded] - null when it could not be told. */
+    /**
+     * [checkBondedLocked] after the phone was asked: [bonded] - null when it could not be told. A loss told before is
+     * told again, with its sound, every "Repeat notification" interval while it lasts (07.12, [NotifyRepeatRules]).
+     */
     private fun applyBond(c: Context, paired: Boolean, bonded: Boolean?) {
         val s = store(c)
         val before = s.alerts
-        val check = PumpBtAlertRules.bond(paired, bonded, before.bondLostTold)
+        val now = CareLinkClock.now()
+        val repeat = before.bondLostTold && NotifyRepeatRules.repeatDue(before.bondLostToldAtMs, now, repeatMin(c))
+        val check = PumpBtAlertRules.bond(paired, bonded, before.bondLostTold, repeat)
         var told = check.told
+        var toldAt = before.bondLostToldAtMs
         if (check.alert) {
             // the line once per loss in this process: the watchdog checks an undelivered loss again every round (N-2)
             val seenBefore = _state.value.bondLost
             if (!seenBefore) journal("the phone no longer has the paired pump among its bonded devices - pairing needed")
+            // a repeat: the shown one goes first, so that the new one sounds (it alerts only once)
+            if (repeat && PumpSourceSwitch.bluetoothOn(c)) runCatching { cancelAlert?.invoke(c, PumpBtAlertKind.BOND_LOST) }
             if (!PumpSourceSwitch.bluetoothOn(c) || !sendAlert(c, PumpBtAlert(PumpBtAlertKind.BOND_LOST))) {
                 told = before.bondLostTold
-            } else if (seenBefore) {
-                journal("the phone forgot the pump: told now")
+            } else {
+                toldAt = now
+                if (repeat) journal("the phone forgot the pump: told again (repeat)")
+                else if (seenBefore) journal("the phone forgot the pump: told now")
             }
         } else if (check.lost == false && (before.bondLostTold || _state.value.bondLost)) {
             journal("the paired pump is among the phone's bonded devices again")
         }
-        if (told != before.bondLostTold) s.alerts = before.copy(bondLostTold = told)
+        // not told - no time; told by an older build without the time - from now
+        if (!told) toldAt = null else if (toldAt == null) toldAt = now
+        if (told != before.bondLostTold || toldAt != before.bondLostToldAtMs) {
+            s.alerts = before.copy(bondLostTold = told, bondLostToldAtMs = toldAt)
+        }
         _state.update { it.copy(pumpBonded = bonded, bondLost = check.lost ?: it.bondLost) }
+    }
+
+    /** "Repeat notification" of the pump window (minutes, 0 - off); the default when it cannot be read. */
+    private fun repeatMin(c: Context): Int = try {
+        CareLinkSettings(c).repeatMin
+    } catch (_: Throwable) {
+        NotifyRepeatRules.DEFAULT_MIN
     }
 
     internal suspend fun applyBondForTest(context: Context, paired: Boolean, bonded: Boolean?) {
@@ -1191,6 +1225,8 @@ internal data class PumpBtAlertMemory(
     val driftAtMs: Long? = null,
     /** "The phone forgot the pump" was told for the current loss of the bond. */
     val bondLostTold: Boolean = false,
+    /** When it was last told (first time or a repeat, 07.12); null - not told. */
+    val bondLostToldAtMs: Long? = null,
 )
 
 /** [PumpBtAlertRules.bond]: [lost] - null: not known now (keep the mark as it is); [told] - the new "told" mark. */
@@ -1248,10 +1284,11 @@ internal object PumpBtAlertRules {
     fun handshakeDone(before: PumpBtStage?, now: PumpBtStage): Boolean =
         before == PumpBtStage.HANDSHAKE && (now == PumpBtStage.READING || now == PumpBtStage.DATA_READ)
 
-    fun bond(paired: Boolean, bonded: Boolean?, told: Boolean): BondCheck = when {
+    /** [repeatDue] - told already and its repeat is due (07.12): a loss still there is told again. */
+    fun bond(paired: Boolean, bonded: Boolean?, told: Boolean, repeatDue: Boolean = false): BondCheck = when {
         bonded == null -> BondCheck(lost = null, alert = false, told = told)
         bonded -> BondCheck(lost = false, alert = false, told = false)
-        paired -> BondCheck(lost = true, alert = !told, told = true)
+        paired -> BondCheck(lost = true, alert = !told || repeatDue, told = true)
         else -> BondCheck(lost = false, alert = false, told = told)
     }
 
@@ -1275,6 +1312,7 @@ internal object PumpBtAlertRules {
             noResultKeys = (m.noResultKeys intersect bolusKeys) + noResultKeys,
             driftAtMs = driftAt,
             bondLostTold = m.bondLostTold,
+            bondLostToldAtMs = m.bondLostToldAtMs,
         )
         return out to after
     }

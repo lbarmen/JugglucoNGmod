@@ -238,4 +238,10 @@
     <string name="mod_pumpbt_key_short_loaded">Загружена</string>
     <string name="mod_pumpbt_key_short_none">Не загружена</string>
     <string name="mod_pumpbt_status">Статус</string>
+    <string name="mod_pumpbt_repeat_row">Повторять уведомление</string>
+    <string name="mod_pumpbt_repeat_every">Снова через %1$s</string>
+    <string name="mod_pumpbt_repeat_off">Не повторять</string>
+    <string name="mod_pumpbt_repeat_off_short">Нет</string>
+    <string name="mod_pumpbt_hours">%1$d ч</string>
+    <string name="mod_pumpbt_repeat_hint">Пока причина не ушла, уведомление приходит снова со звуком, даже если его смахнули: нет данных помпы, записи помпы не сохраняются, телефон забыл помпу, Bluetooth выключен после помощника. «Нет» — один раз. Ночью тишину даёт режим «Не беспокоить» телефона.</string>
 </resources>

@@ -135,6 +135,7 @@ class PumpBtActivity : ComponentActivity() {
                         onKeepScreenOn = ::keepScreenOn,
                         onPumpRead = ::refreshPumpNow,
                         onWarnAfter = settings::setWarnAfter,
+                        onRepeat = settings::setRepeat,
                         onInsulin = settings::setInsulin,
                         onWriteCarbs = settings::setWriteCarbs,
                         onNightscout = settings::setSendToNightscout,

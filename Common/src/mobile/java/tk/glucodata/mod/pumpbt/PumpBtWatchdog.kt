@@ -213,9 +213,11 @@ internal object SourceWatchdogActions : PumpBtWatchdogActions {
     override fun restartAdvertising() = PumpBtSource.restartAdvertising()
     override fun readNow() = PumpBtSource.readNow()
     override fun reconnect() = PumpBtSource.reconnect()
-    override fun checkNoData(context: Context) = CareLinkNotifier.checkNoData(context)
+    // "no data" and, since 07.12, the repeats of "no data" and "not saved" ([CareLinkNotifier.watchdogRound])
+    override fun checkNoData(context: Context) = CareLinkNotifier.watchdogRound(context)
     override fun remind(context: Context) = PumpBtNotifier.remindCard(context)
-    override fun bondLostUntold(): Boolean = PumpBtSource.bondLostUntold()
+    // not delivered, or (07.12) its repeat due
+    override fun bondLostUntold(): Boolean = PumpBtSource.bondLostToTell()
     override fun recheckBond(context: Context) {
         PumpBtSource.recheckBond(context)
     }
@@ -504,6 +506,12 @@ class PumpBtWatchdogReceiver : BroadcastReceiver() {
             if (PumpSourceSwitch.bluetoothOn(context)) ModBtHelper.dailyCheck(context)
         } catch (t: Throwable) {
             PumpBtLog.w("helper daily check failed (${t.javaClass.simpleName})")
+        }
+        // the helper's "Bluetooth is off": its repeat, or the case over (07.12)
+        try {
+            ModBtHelper.bluetoothOffRound(context)
+        } catch (t: Throwable) {
+            PumpBtLog.w("helper Bluetooth notice round failed (${t.javaClass.simpleName})")
         }
     }
 }

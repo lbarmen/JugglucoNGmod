@@ -21,6 +21,10 @@ import tk.glucodata.R
  * A tap opens the pump window (in a build without it - the app). Nothing personal in the text. With the app's
  * notifications or our channel turned off nothing is posted and nothing is marked shown (critic 4d, N6): the next
  * check posts once they are on again.
+ * Since 07.12 both come again, with their sound, every "Repeat notification" interval of the pump window while their
+ * cause holds ([NotifyRepeatRules]; 1 h by default, off - once as before); the time of the last showing is kept in
+ * [CareLinkStateStore], so a restart of the app does not start the interval anew. The watchdog's round
+ * ([watchdogRound]) checks the repeats between pump cycles.
  */
 object CareLinkNotifier {
 
@@ -63,7 +67,7 @@ object CareLinkNotifier {
 
     /**
      * "Pump records are not saved": a cycle that wrote fine clears the mark and the notification; a write error starts
-     * the clock (first failing cycle) or, past the threshold, shows the notification once. A cycle with nothing to write
+     * the clock (first failing cycle) or, past the threshold, shows the notification (repeats - [showOrRepeat]). A cycle with nothing to write
      * keeps the write error in the state while the clock runs (critic 4d, N1; 4d2, N1). Source off meanwhile - nothing
      * (critic 4d, N2). Marked shown while the notifications are off - the mark goes (critic 4d2, N4, see [blocked]).
      * Alive while the Bluetooth pump source is on.
@@ -79,21 +83,26 @@ object CareLinkNotifier {
                     cancel(app, ID_WRITE_FAIL)
                     store.writeFailShown = false
                 }
+                if (store.writeFailShownAtMs != null) store.writeFailShownAtMs = null
             }
             state.status == CareLinkStatus.ERROR && state.lastError?.kind == CareLinkErrorKind.WRITE -> {
                 val since = store.writeFailSinceMs ?: nowMs.also { store.writeFailSinceMs = it }
                 val minutes = ((nowMs - since) / 60_000L).toInt()
-                if (nowMs - since < warnMinInForce(CareLinkSettings(app)) * 60_000L) return
-                if (store.writeFailShown && !blocked(app)) return
+                val settings = CareLinkSettings(app)
+                if (nowMs - since < warnMinInForce(settings) * 60_000L) return
+                if (!showOrRepeat(app, ID_WRITE_FAIL, store.writeFailShown, store.writeFailShownAtMs, nowMs, settings) {
+                        store.writeFailShownAtMs = nowMs
+                    }) return
                 val posted = post(app, ID_WRITE_FAIL, app.getString(R.string.mod_carelink_write_fail_title),
                     app.getString(R.string.mod_carelink_write_fail_text, minutes))
                 if (posted != store.writeFailShown) store.writeFailShown = posted
+                if (posted) store.writeFailShownAtMs = nowMs else if (store.writeFailShownAtMs != null) store.writeFailShownAtMs = null
             }
         }
     }
 
     /**
-     * "No pump data for over N min": shown once when the newest pump data is older than the warning threshold while
+     * "No pump data for over N min": shown (and repeated - [showOrRepeat]) when the newest pump data is older than the warning threshold while
      * the Bluetooth pump source is on; taken away when data is fresh again or the source is off. Called after every
      * pump cycle, by the source's watchdog without a cycle and by the pump window when the threshold changes. The base
      * is the newest data or, when none has come since the source was turned on, that moment
@@ -113,16 +122,69 @@ object CareLinkNotifier {
             val warnMin = warnMinInForce(settings)
             val stale = live && last != null && nowMs - last >= warnMin * 60_000L
             if (stale) {
-                if (store.noDataShown && !blocked(app)) return
+                if (!showOrRepeat(app, ID_NO_DATA, store.noDataShown, store.noDataShownAtMs, nowMs, settings) {
+                        store.noDataShownAtMs = nowMs
+                    }) return
                 val posted = post(app, ID_NO_DATA, app.getString(R.string.mod_carelink_no_data_title, warnMin),
                     app.getString(R.string.mod_carelink_no_data_text))
                 if (posted != store.noDataShown) store.noDataShown = posted
-            } else if (store.noDataShown) {
-                cancel(app, ID_NO_DATA)
-                store.noDataShown = false
+                if (posted) store.noDataShownAtMs = nowMs else if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
+            } else {
+                if (store.noDataShown) {
+                    cancel(app, ID_NO_DATA)
+                    store.noDataShown = false
+                }
+                if (store.noDataShownAtMs != null) store.noDataShownAtMs = null
             }
         } catch (t: Throwable) {
             CareLinkLog.w("no-data check failed (${t.javaClass.simpleName})")
+        }
+    }
+
+    /**
+     * The watchdog's round (every 5 min, no pump cycle needed; also a change of "Repeat notification"): "no data" as
+     * [checkNoData]; "not saved" only while it is shown - its repeat, with the cause as the last cycle left it (its
+     * first showing still waits for a cycle). Each on its own.
+     */
+    fun watchdogRound(context: Context, nowMs: Long = CareLinkClock.now()) {
+        val app = context.applicationContext
+        val state = try {
+            CareLinkStateStore(app).read()
+        } catch (t: Throwable) {
+            CareLinkLog.w("state not read for the round (${t.javaClass.simpleName})")
+            return
+        }
+        try {
+            if (CareLinkStateStore(app).writeFailShown) checkWrites(app, state, nowMs)
+        } catch (t: Throwable) {
+            CareLinkLog.w("write repeat check failed (${t.javaClass.simpleName})")
+        }
+        checkNoData(app, state, nowMs) // has its own try
+    }
+
+    /**
+     * The cause of notification [id] holds: post it now? Not shown yet - yes; shown, but the notifications or our
+     * channel are off - yes (Android removed it: the post fails and the mark goes, [blocked]); shown and the person's
+     * interval passed ([NotifyRepeatRules], swiped or not) - yes, the shown one taken away first, so that the new one
+     * sounds ([post] alerts only once per notification); else no. A mark of an older build without a time gets the
+     * time now ([markNow]) and waits a full interval.
+     */
+    private inline fun showOrRepeat(
+        app: Context, id: Int, shown: Boolean, shownAtMs: Long?, nowMs: Long, settings: CareLinkSettings,
+        markNow: () -> Unit,
+    ): Boolean {
+        if (shown && blocked(app)) return true
+        return when (NotifyRepeatRules.step(shown, shownAtMs, nowMs, settings.repeatMin)) {
+            NotifyStep.POST -> true
+            NotifyStep.REPEAT -> {
+                cancel(app, id)
+                CareLinkLog.i("notification shown again: " + if (id == ID_NO_DATA) "no pump data" else "records not saved")
+                true
+            }
+            NotifyStep.KEEP -> {
+                if (shownAtMs == null) markNow()
+                false
+            }
         }
     }
 
@@ -136,6 +198,8 @@ object CareLinkNotifier {
                 noDataShown = false
                 writeFailShown = false
                 writeFailSinceMs = null
+                noDataShownAtMs = null
+                writeFailShownAtMs = null
             }
         } catch (t: Throwable) {
             CareLinkLog.w("notifications not removed (${t.javaClass.simpleName})")
@@ -193,7 +257,8 @@ object CareLinkNotifier {
     /**
      * The app's notifications or our channel are off. A notification marked shown is then gone (Android removes it):
      * the checks drop the mark, so the first check after they are on again posts it (critic 4d2, N4). A swipe or a tap
-     * keeps the mark - not posted again until the data comes back.
+     * keeps the mark - posted again only as the repeat of "Repeat notification" ([showOrRepeat]), or not at all with
+     * the repeat off, until the cause goes.
      */
     private fun blocked(app: Context): Boolean {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return false

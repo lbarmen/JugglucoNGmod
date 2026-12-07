@@ -150,6 +150,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
                     noResultKeys = o.optJSONArray("noResult")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
                     driftAtMs = if (o.has("driftAt")) o.getLong("driftAt") else null,
                     bondLostTold = o.optBoolean("bondLostTold", false),
+                    bondLostToldAtMs = if (o.has("bondLostAt")) o.getLong("bondLostAt") else null,
                 )
             } catch (t: Throwable) {
                 PumpBtAlertMemory()
@@ -164,6 +165,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
                     put("noResult", JSONArray(v.noResultKeys.sorted()))
                     v.driftAtMs?.let { put("driftAt", it) }
                     put("bondLostTold", v.bondLostTold)
+                    v.bondLostToldAtMs?.let { put("bondLostAt", it) }
                 },
             )
         }
