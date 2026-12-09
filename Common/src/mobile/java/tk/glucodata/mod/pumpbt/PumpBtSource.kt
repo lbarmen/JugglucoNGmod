@@ -165,6 +165,10 @@ internal object PumpBtSource {
     @Volatile
     internal var cancelAlert: ((Context, PumpBtAlertKind) -> Unit)? = null
 
+    /** Set by the notifier before [init]: posts a pump signal (09.12; never throws); null - nobody to tell. */
+    @Volatile
+    internal var notice: ((Context, PumpNotice) -> PumpNoticeResult)? = null
+
     /** Whether a package is installed; tests put their own. */
     @Volatile
     internal var installedPackage: (Context, String) -> Boolean = { c, pkg -> packageInstalled(c, pkg) }
@@ -517,6 +521,7 @@ internal object PumpBtSource {
         lastWarnings = plan.warnings
         if (appeared.isNotEmpty()) journal("source: warning " + appeared.joinToString { it.name.lowercase() })
         notify(c, applied, plan, events, now, zone)
+        notices(c, cycle, applied.newPump, now, zone)
         _state.update {
             it.copy(
                 lastCycleAtMs = now, lastCycleNoSerial = false, lastIntake = null, warnings = plan.warnings,
@@ -612,6 +617,34 @@ internal object PumpBtSource {
         if (m.backfill == BackfillState.WAITING && applied.memory.backfill != BackfillState.WAITING) {
             sendAlert(c, PumpBtAlert(PumpBtAlertKind.CONFIRM_BACKFILL))
         }
+    }
+
+    /**
+     * Pump signals of one cycle (09.12, [PumpNoticeRules]): the annunciation records of this cycle above the kept mark,
+     * quiet notifications; one journal line per decided signal (type and time only), the mark moved to the cycle's
+     * highest record whatever was shown.
+     */
+    private fun notices(c: Context, cycle: PumpCycle, newPump: Boolean, nowMs: Long, zone: ZoneId) {
+        val s = store(c)
+        val plan = PumpNoticeRules.decide(cycle.records, s.noticeMark, newPump, cycle.history.newestOnPump, nowMs, zone)
+        for (d in plan.decisions) {
+            val n = d.notice
+            val what = when (d.outcome) {
+                PumpNoticeOutcome.SKIP_SENSOR -> "skipped (sensor type)"
+                PumpNoticeOutcome.SKIP_OLD -> "skipped (older than ${PumpNoticeRules.MAX_AGE_HOURS} h)"
+                PumpNoticeOutcome.SHOW -> (notice?.let { show ->
+                    try {
+                        show(c, n)
+                    } catch (t: Throwable) {
+                        PumpBtLog.w("pump notice not shown (${t.javaClass.simpleName})")
+                        PumpNoticeResult.FAILED
+                    }
+                } ?: PumpNoticeResult.NO_NOTIFIER).journal
+            }
+            val time = PumpNoticeRules.timeText(n.at, n.readAt.toLocalDate()) + if (n.fromPump) "" else " (read time)"
+            journal("pump notice: type ${PumpNoticeRules.codeText(n.type)} at $time - $what")
+        }
+        if (plan.mark != s.noticeMark) s.noticeMark = plan.mark
     }
 
     /**
@@ -1190,6 +1223,7 @@ internal object PumpBtSource {
         cycles = null
         alert = null
         cancelAlert = null
+        notice = null
         installedPackage = { c, pkg -> packageInstalled(c, pkg) }
         lastFront = null
         staleFrontCleared = false

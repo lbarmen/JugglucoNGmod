@@ -244,4 +244,27 @@
     <string name="mod_pumpbt_repeat_off_short">Выкл</string>
     <string name="mod_pumpbt_hours">%1$d ч</string>
     <string name="mod_pumpbt_repeat_hint">Пока причина не ушла, уведомление приходит снова со звуком, даже если его смахнули: «Данных помпы нет больше … мин», «Записи помпы не сохраняются», «Телефон забыл помпу» и «Bluetooth выключен». «Выкл» — один раз. Ночью тишину даёт «Не беспокоить» телефона.</string>
+
+    <string name="mod_pumpbt_notice_channel_name">Сигналы помпы</string>
+    <string name="mod_pumpbt_notice_channel_description">Что сообщила помпа: мало инсулина, смена набора и другое. Без звука — помпа сигналит сама.</string>
+    <string name="mod_pumpbt_notice_at">В %1$s</string>
+    <string name="mod_pumpbt_notice_low_title">Помпа: мало инсулина</string>
+    <string name="mod_pumpbt_notice_low_text">Осталось %1$s ЕД · %2$s</string>
+    <string name="mod_pumpbt_notice_set_title">Помпа: пора сменить набор</string>
+    <plurals name="mod_pumpbt_notice_set_text">
+        <item quantity="one">%1$d дн. с замены · %2$s</item>
+        <item quantity="few">%1$d дн. с замены · %2$s</item>
+        <item quantity="many">%1$d дн. с замены · %2$s</item>
+        <item quantity="other">%1$d дн. с замены · %2$s</item>
+    </plurals>
+    <string name="mod_pumpbt_notice_personal_title">Помпа: личное напоминание</string>
+    <string name="mod_pumpbt_notice_check_bg_title">Помпа: проверьте сахар после болюса</string>
+    <string name="mod_pumpbt_notice_no_delivery_title">Помпа: подача инсулина заблокирована</string>
+    <string name="mod_pumpbt_notice_pump_error_title">Помпа: ошибка помпы, подача остановлена</string>
+    <string name="mod_pumpbt_notice_battery_title">Помпа: отказ батарейки, вставьте новую</string>
+    <string name="mod_pumpbt_notice_bolus_stopped_title">Помпа: болюс остановлен</string>
+    <string name="mod_pumpbt_notice_max_fill_title">Помпа: достигнут предел заполнения</string>
+    <string name="mod_pumpbt_notice_iob_cleared_title">Помпа: активный инсулин помпы обнулён</string>
+    <string name="mod_pumpbt_notice_other_title">Помпа: сигнал</string>
+    <string name="mod_pumpbt_notice_other_text">Подробности на помпе · %1$s (код %2$s)</string>
 </resources>

@@ -59,6 +59,9 @@ import tk.glucodata.mod.pumpbt.PumpBtNameVariant
 import tk.glucodata.mod.pumpbt.PumpBtSource
 import tk.glucodata.mod.pumpbt.PumpBtStore
 import tk.glucodata.mod.pumpbt.PumpHistoryMemory
+import tk.glucodata.mod.pumpbt.PumpNotice
+import tk.glucodata.mod.pumpbt.PumpNoticeKind
+import tk.glucodata.mod.pumpbt.PumpNoticeResult
 import tk.glucodata.mod.pumpbt.core.PumpCycle
 import tk.glucodata.mod.pumpbt.core.toHex
 import java.io.File
@@ -91,6 +94,7 @@ class PumpBtSourceTest {
     private var onWrite: suspend () -> Unit = {}
     private var closed = 0
     private val alerts = Collections.synchronizedList(mutableListOf<PumpBtAlert>())
+    private val notices = Collections.synchronizedList(mutableListOf<PumpNotice>())
 
     private val dir get() = File(app.noBackupFilesDir, "mod-pumpbt")
     private val historyFile get() = File(dir, "history.json")
@@ -113,6 +117,7 @@ class PumpBtSourceTest {
         PumpBtSource.zone = { ZONE }
         PumpBtSource.sensorBluetooth = { true }
         PumpBtSource.alert = { _, a -> alerts += a }
+        PumpBtSource.notice = { _, n -> notices += n; PumpNoticeResult.SHOWN }
         PumpBtBridge.loadRows = { _, from, to -> synchronized(rows) { rows.filter { it.atMs in from..to } } }
         PumpBtBridge.loadByKeys = { _, keys -> synchronized(rows) { rows.filter { it.sourceRecordId in keys } } }
         PumpBtBridge.loadCloudRowTimes = { _, from, to -> cloudRowTimes.filter { it in from..to } }
@@ -950,6 +955,33 @@ class PumpBtSourceTest {
         assertTrue(lines, lines.contains("record #102 type 0x005A not parsed"))
         assertTrue(lines, lines.contains("unknown record types 0x0123"))
         assertTrue(lines, lines.contains("annunciation records type"))
+    }
+
+    @Test
+    fun pumpSignalsAreToldOnceAndTheMarkOutlivesADeath() {
+        // 09.12: an annunciation record with a timestamp (seconds since 2000-01-01, pump clock) - quiet notification
+        fun stamp(hour: Int, minute: Int): String {
+            val s = java.time.Duration.between(java.time.LocalDateTime.of(2000, 1, 1, 0, 0), B2Fixtures.at(hour, minute)).seconds
+            return (0 until 4).joinToString("") { "%02x".format((s shr (8 * it)) and 0xFF) }
+        }
+        enable(ms(11, 0))
+        // low reservoir at 11:30, 18 U left (aux3-4: FLOAT 0x00000012)
+        val low = B2Fixtures.raw(0xF010, 101, 1800, "0f" + "0100" + "69f0" + "0f" + stamp(11, 30) + "1200" + "0000")
+        accept(cycle(listOf(ref(100, 3600, 11), low), readAtMs = ms(12, 5), oldest = 100))
+        assertEquals(PumpNoticeKind.LOW_RESERVOIR, notices.single().kind)
+        assertEquals(18.0, notices.single().units!!, 1e-9)
+        assertEquals(101L, PumpBtSource.store(app).noticeMark)
+        // after a death: the mark is on disk; a sensor-type signal is only written down, the low reservoir not again
+        restart()
+        val sensorType = B2Fixtures.raw(0xF010, 103, 1900, "03" + "0200" + "01f3" + "0f" + stamp(11, 32))
+        accept(cycle(listOf(sensor(102, 1850), sensorType), readAtMs = ms(12, 10), newest = 103))
+        assertEquals(1, notices.size)
+        assertEquals(103L, PumpBtSource.store(app).noticeMark)
+        val lines = PumpBtJournal.tail.value.joinToString("\n")
+        assertTrue(lines, lines.contains("pump notice: type 0x069 at 11:30 - shown"))
+        assertTrue(lines, lines.contains("pump notice: type 0x301 at 11:32 - skipped (sensor type)"))
+        // the units stay out of the link journal
+        assertTrue(lines, PumpBtJournal.tail.value.filter { "pump notice" in it }.none { "18" in it.substringAfter(' ') })
     }
 
     @Test

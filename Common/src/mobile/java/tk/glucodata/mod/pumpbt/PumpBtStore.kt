@@ -25,8 +25,8 @@ internal enum class PumpBtNameVariant {
  * JugglucoNGmod, pump over Bluetooth: the small state of the link kept between runs - the 6 digits of the advertised
  * name (the pump knows the phone by them: new digits mean a new pairing), the name variant, "paired once", the pump's
  * address, the accepted warnings of the pairing wizard, the phone's own Bluetooth name while variant B has changed it, the reference time of the window's history
- * lines, the detailed journal switch (off by default), the link probe's switch (builds 24-26, off by default) and what
- * the source's notifications already told ([PumpBtAlertMemory]). No key material, no session, no history: the history memory and its number are
+ * lines, the detailed journal switch (off by default), the link probe's switch (builds 24-26, off by default), what
+ * the source's notifications already told ([PumpBtAlertMemory]) and up to which record the pump signals are decided. No key material, no session, no history: the history memory and its number are
  * [PumpBtHistoryStore]'s.
  *
  * A file, not a preference (critic B1, C1): upstream's settings import clears or rewrites every shared_prefs file, and
@@ -170,6 +170,23 @@ internal class PumpBtStore internal constructor(private val file: File, private 
             )
         }
 
+    /**
+     * Pump signals (09.12): the history records up to this number are decided ([PumpNoticeRules]); null - none yet.
+     */
+    var noticeMark: Long?
+        get() = synchronized(lock) { if (values.has(K_NOTICE_MARK)) values.optLong(K_NOTICE_MARK) else null }
+        set(v) = synchronized(lock) {
+            if (v == null) {
+                if (values.has(K_NOTICE_MARK)) {
+                    values.remove(K_NOTICE_MARK)
+                    write()
+                }
+            } else if (!values.has(K_NOTICE_MARK) || values.optLong(K_NOTICE_MARK) != v) {
+                values.put(K_NOTICE_MARK, v)
+                write()
+            }
+        }
+
     private fun ints(a: JSONArray?): Set<Int> = if (a == null) emptySet() else (0 until a.length()).map { a.getInt(it) }.toSet()
 
     /** Under [lock]: the value, written only when it changed. */
@@ -288,6 +305,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
         const val K_WARNINGS = "warnings_accepted"
         const val K_FOREIGN_APP_TOLD = "foreign_app_told"
         const val K_PROBE_EARLY = "probe_early_client"
+        const val K_NOTICE_MARK = "notice_mark"
 
         /** In the old preferences: their values were moved to the file. */
         const val K_MOVED = "moved_to_file"

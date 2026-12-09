@@ -278,4 +278,30 @@
     <!-- %1$d - hours -->
     <string name="mod_pumpbt_hours">%1$d h</string>
     <string name="mod_pumpbt_repeat_hint">While the cause lasts, the notification comes again with its sound, even if you swiped it: \"No pump data for over … min\", \"Pump records are not saved\", \"The phone forgot the pump\" and \"Bluetooth is off\". \"Off\" - once. At night the phone\'s Do not disturb keeps it quiet.</string>
+
+    <!-- Pump signals (09.12): quiet notifications of what the pump announced. %1$s / %2$s - the signal's time, e.g.
+         04:22 or 08.12 04:22 when not today -->
+    <string name="mod_pumpbt_notice_channel_name">Pump signals</string>
+    <string name="mod_pumpbt_notice_channel_description">What the pump reported: low reservoir, set change and more. Silent - the pump sounds by itself.</string>
+    <string name="mod_pumpbt_notice_at">At %1$s</string>
+    <string name="mod_pumpbt_notice_low_title">Pump: low reservoir</string>
+    <!-- %1$s - units left, e.g. 18 or 18.5 -->
+    <string name="mod_pumpbt_notice_low_text">%1$s U left · %2$s</string>
+    <string name="mod_pumpbt_notice_set_title">Pump: time to change the set</string>
+    <!-- %1$d - days since the set change -->
+    <plurals name="mod_pumpbt_notice_set_text">
+        <item quantity="one">%1$d day since the change · %2$s</item>
+        <item quantity="other">%1$d days since the change · %2$s</item>
+    </plurals>
+    <string name="mod_pumpbt_notice_personal_title">Pump: personal reminder</string>
+    <string name="mod_pumpbt_notice_check_bg_title">Pump: check BG after the bolus</string>
+    <string name="mod_pumpbt_notice_no_delivery_title">Pump: insulin delivery blocked</string>
+    <string name="mod_pumpbt_notice_pump_error_title">Pump: pump error, delivery stopped</string>
+    <string name="mod_pumpbt_notice_battery_title">Pump: battery failed, insert a new one</string>
+    <string name="mod_pumpbt_notice_bolus_stopped_title">Pump: bolus stopped</string>
+    <string name="mod_pumpbt_notice_max_fill_title">Pump: maximum fill reached</string>
+    <string name="mod_pumpbt_notice_iob_cleared_title">Pump: active insulin cleared</string>
+    <string name="mod_pumpbt_notice_other_title">Pump: alert</string>
+    <!-- %2$s - the pump's code of the signal, e.g. 0x06C -->
+    <string name="mod_pumpbt_notice_other_text">Details on the pump · %1$s (code %2$s)</string>
 </resources>
