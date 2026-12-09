@@ -41,7 +41,11 @@ internal object PumpNoticeNotifier {
 
     /** Title and text of [notice] (en, ru in values-ru). */
     internal fun texts(app: Context, notice: PumpNotice): Pair<String, String> {
-        val time = PumpNoticeRules.timeText(notice.at, notice.readAt.toLocalDate())
+        val time = if (notice.at.toLocalDate() == notice.readAt.toLocalDate()) {
+            app.getString(R.string.mod_pumpbt_notice_time_today, PumpNoticeRules.clockText(notice.at))
+        } else {
+            app.getString(R.string.mod_pumpbt_notice_time_day, PumpNoticeRules.dayText(notice.at), PumpNoticeRules.clockText(notice.at))
+        }
         val at = app.getString(R.string.mod_pumpbt_notice_at, time)
         fun titled(title: Int) = app.getString(title) to at
         return when (notice.kind) {

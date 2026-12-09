@@ -9,6 +9,7 @@ import mod.pumpbt.B2Fixtures.at
 import mod.pumpbt.B2Fixtures.ms
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -68,9 +69,12 @@ class PumpNoticeNotifierTest {
         val n = shown(PumpNoticeKind.LOW_RESERVOIR)!!
         assertEquals(PumpNoticeNotifier.CHANNEL, n.channelId)
         assertEquals("Pump: low reservoir", n.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("18.5 U left · 04:22", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("18.5 U left then · at 04:22", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(ms(4, 22), n.`when`)
         assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        // quiet: low priority, the channel without sound or vibration
+        @Suppress("DEPRECATION") assertEquals(Notification.PRIORITY_LOW, n.priority)
+        assertFalse(channel.shouldVibrate())
         assertTrue(n.flags and Notification.FLAG_AUTO_CANCEL != 0)
         // ids of the kinds: 1 947 060-070, apart from the other notifications of the app (up to 044, from 101)
         assertEquals(1_947_070, PumpNoticeNotifier.id(PumpNoticeKind.OTHER))
@@ -83,42 +87,42 @@ class PumpNoticeNotifierTest {
         PumpNoticeNotifier.show(app, notice(PumpNoticeKind.OTHER, at(23, 10, day = 14), type = 0x06B))
         assertEquals(1, nm.activeNotifications.size)
         val n = shown(PumpNoticeKind.OTHER)!!
-        assertEquals("Pump: alert", n.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("Details on the pump · 14.10 23:10 (code 0x06B)", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("Pump: signal", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Details on the pump · 14.10 at 23:10 (code 0x06B)", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
     }
 
     @Test
     fun withoutANumberTheTextIsTheTime() {
         val (title, text) = PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20, day = 14)))
-        assertEquals("Pump: time to change the set", title)
-        assertEquals("At 14.10 22:20", text)
-        assertEquals("3 days since the change · 22:20", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20), days = 3)).second)
-        assertEquals("1 day since the change · 22:20", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20), days = 1)).second)
-        assertEquals("At 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22))).second)
-        assertEquals("Pump: battery failed, insert a new one" to "At 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.BATTERY_FAILED, at(4, 22))))
+        assertEquals("Pump: time to change the infusion set", title)
+        assertEquals("Signal 14.10 at 22:20", text)
+        assertEquals("Set in for 3 days · at 22:20", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20), days = 3)).second)
+        assertEquals("Set in for 1 day · at 22:20", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20), days = 1)).second)
+        assertEquals("Signal at 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22))).second)
+        assertEquals("Pump: battery failure, replace it" to "Signal at 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.BATTERY_FAILED, at(4, 22))))
     }
 
     @Test
     @Config(qualifiers = "ru")
     fun russianTexts() {
         assertEquals(
-            "Помпа: мало инсулина" to "Осталось 18,5 ЕД · 04:22",
+            "Помпа: мало инсулина" to "Было 18,5 ЕД · в 04:22",
             PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22), units = 18.5)),
         )
-        assertEquals("Осталось 18 ЕД · 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22), units = 18.0)).second)
-        assertEquals("В 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22))).second)
+        assertEquals("Было 18 ЕД · в 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22), units = 18.0)).second)
+        assertEquals("Сигнал в 04:22", PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.LOW_RESERVOIR, at(4, 22))).second)
         assertEquals(
-            "Помпа: пора сменить набор" to "3 дн. с замены · 14.10 22:20",
+            "Помпа: пора сменить набор" to "Набор стоит 3 дн. · 14.10 в 22:20",
             PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.SET_CHANGE, at(22, 20, day = 14), days = 3)),
         )
         assertEquals(
-            "Помпа: сигнал" to "Подробности на помпе · 09:00 (код 0x0F1)",
+            "Помпа: сигнал" to "Подробности на помпе · в 09:00 (код 0x0F1)",
             PumpNoticeNotifier.texts(app, notice(PumpNoticeKind.OTHER, at(9, 0), type = 0x0F1)),
         )
         PumpNoticeNotifier.ensureChannel(app)
         val channel = nm.getNotificationChannel(PumpNoticeNotifier.CHANNEL)!!
         assertEquals("Сигналы помпы", channel.name.toString())
-        assertEquals("Что сообщила помпа: мало инсулина, смена набора и другое. Без звука — помпа сигналит сама.", channel.description)
+        assertEquals("Что сообщила помпа: мало инсулина, смена набора и другое. Без звука и вибрации — громко сигналит сама помпа. Приходят с задержкой до 10 минут.", channel.description)
     }
 
     @Test
