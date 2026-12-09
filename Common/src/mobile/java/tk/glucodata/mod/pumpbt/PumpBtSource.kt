@@ -498,6 +498,8 @@ internal object PumpBtSource {
         if (applied.gapRecords > 0) journal("source: ${applied.gapRecords} history records lost (gone from the pump or skipped)")
         applied.skippedStuck?.let { journal("source: record #$it skipped after ${PumpHistoryRules.STUCK_CYCLES} failed cycles") }
         if (!saveLocked(c, applied.memory)) return
+        // the pump's signals as soon as their records are kept: a later return of this cycle must not lose them
+        notices(c, applied.memory, cycle.history.newestOnPump, applied.newPump, now, zone)
 
         val events = PumpEvents.build(applied.memory.records, applied.memory.reference, applied.memory.contiguousTo)
         // the phone's own active insulin counts the pump's boluses before this cycle's number reaches it (02.12)
@@ -521,7 +523,6 @@ internal object PumpBtSource {
         lastWarnings = plan.warnings
         if (appeared.isNotEmpty()) journal("source: warning " + appeared.joinToString { it.name.lowercase() })
         notify(c, applied, plan, events, now, zone)
-        notices(c, cycle, applied.newPump, now, zone)
         _state.update {
             it.copy(
                 lastCycleAtMs = now, lastCycleNoSerial = false, lastIntake = null, warnings = plan.warnings,
@@ -620,17 +621,30 @@ internal object PumpBtSource {
     }
 
     /**
-     * Pump signals of one cycle (09.12, [PumpNoticeRules]): the annunciation records of this cycle above the kept mark,
-     * quiet notifications; one journal line per decided signal (type and time only), the mark moved to the cycle's
-     * highest record whatever was shown.
+     * Pump signals of one cycle (09.12, [PumpNoticeRules]), right after the memory with this cycle's records is saved:
+     * the memory's annunciation records above the kept mark and up to its number, quiet notifications; one journal line
+     * per decided signal (type and time only), the mark moved to the memory's number whatever was shown. Never throws
+     * (but a cancellation): a failure here must not hold up the journal of the boluses.
      */
-    private fun notices(c: Context, cycle: PumpCycle, newPump: Boolean, nowMs: Long, zone: ZoneId) {
+    private fun notices(c: Context, memory: PumpHistoryMemory, newestOnPump: Long?, newPump: Boolean, nowMs: Long, zone: ZoneId) {
+        try {
+            noticesOf(c, memory, newestOnPump, newPump, nowMs, zone)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            journal("pump notice: not decided (${t.javaClass.simpleName})")
+        }
+    }
+
+    private fun noticesOf(c: Context, memory: PumpHistoryMemory, newestOnPump: Long?, newPump: Boolean, nowMs: Long, zone: ZoneId) {
         val s = store(c)
-        val plan = PumpNoticeRules.decide(cycle.records, s.noticeMark, newPump, cycle.history.newestOnPump, nowMs, zone)
+        val plan = PumpNoticeRules.decide(
+            memory.records, memory.contiguousTo, s.noticeMark, newPump, newestOnPump, s.noticeRecent, nowMs, zone,
+        )
         for (d in plan.decisions) {
             val n = d.notice
             val what = when (d.outcome) {
                 PumpNoticeOutcome.SKIP_SENSOR -> "skipped (sensor type)"
+                PumpNoticeOutcome.SKIP_SAME -> "skipped (same alert)"
                 PumpNoticeOutcome.SKIP_OLD -> "skipped (older than ${PumpNoticeRules.MAX_AGE_HOURS} h)"
                 PumpNoticeOutcome.SHOW -> (notice?.let { show ->
                     try {
@@ -645,6 +659,7 @@ internal object PumpBtSource {
             journal("pump notice: type ${PumpNoticeRules.codeText(n.type)} at $time - $what")
         }
         if (plan.mark != s.noticeMark) s.noticeMark = plan.mark
+        if (plan.recent != s.noticeRecent) s.noticeRecent = plan.recent
     }
 
     /**

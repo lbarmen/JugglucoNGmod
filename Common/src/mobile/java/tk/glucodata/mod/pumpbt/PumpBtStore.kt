@@ -187,6 +187,20 @@ internal class PumpBtStore internal constructor(private val file: File, private 
             }
         }
 
+    /** Pump signals: annunciation ids told in the last 12 h (id - phone ms), so that a later record of one is not told again. */
+    var noticeRecent: Map<Int, Long>
+        get() = synchronized(lock) {
+            val o = values.optJSONObject(K_NOTICE_RECENT) ?: return@synchronized emptyMap()
+            try {
+                o.keys().asSequence().associate { it.toInt() to o.getLong(it) }
+            } catch (t: Throwable) {
+                emptyMap()
+            }
+        }
+        set(v) = synchronized(lock) {
+            put(K_NOTICE_RECENT, JSONObject().apply { v.entries.sortedBy { it.key }.forEach { (id, ms) -> put(id.toString(), ms) } })
+        }
+
     private fun ints(a: JSONArray?): Set<Int> = if (a == null) emptySet() else (0 until a.length()).map { a.getInt(it) }.toSet()
 
     /** Under [lock]: the value, written only when it changed. */
@@ -306,6 +320,7 @@ internal class PumpBtStore internal constructor(private val file: File, private 
         const val K_FOREIGN_APP_TOLD = "foreign_app_told"
         const val K_PROBE_EARLY = "probe_early_client"
         const val K_NOTICE_MARK = "notice_mark"
+        const val K_NOTICE_RECENT = "notice_recent"
 
         /** In the old preferences: their values were moved to the file. */
         const val K_MOVED = "moved_to_file"

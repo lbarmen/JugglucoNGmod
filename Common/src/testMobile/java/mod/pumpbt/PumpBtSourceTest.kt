@@ -63,6 +63,7 @@ import tk.glucodata.mod.pumpbt.PumpNotice
 import tk.glucodata.mod.pumpbt.PumpNoticeKind
 import tk.glucodata.mod.pumpbt.PumpNoticeResult
 import tk.glucodata.mod.pumpbt.core.PumpCycle
+import tk.glucodata.mod.pumpbt.core.RawHistoryRecord
 import tk.glucodata.mod.pumpbt.core.toHex
 import java.io.File
 import java.util.Collections
@@ -982,6 +983,58 @@ class PumpBtSourceTest {
         assertTrue(lines, lines.contains("pump notice: type 0x301 at 11:32 - skipped (sensor type)"))
         // the units stay out of the link journal
         assertTrue(lines, PumpBtJournal.tail.value.filter { "pump notice" in it }.none { "18" in it.substringAfter(' ') })
+    }
+
+    /** An annunciation record (0xF010) of alert [id], type [type], with its pump time [hour]:[minute] on 2026-10-15. */
+    private fun annunciation(seq: Long, offset: Int, id: Int, type: Int, hour: Int, minute: Int, status: Int = 0x0F): RawHistoryRecord {
+        val s = java.time.Duration.between(java.time.LocalDateTime.of(2000, 1, 1, 0, 0), B2Fixtures.at(hour, minute)).seconds
+        val stamp = (0 until 4).joinToString("") { "%02x".format((s shr (8 * it)) and 0xFF) }
+        return B2Fixtures.raw(
+            0xF010, seq, offset, "03" + "%02x%02x".format(id and 0xFF, id shr 8) + "%02x%02x".format(type and 0xFF, type shr 8) + "%02x".format(status) + stamp,
+        )
+    }
+
+    @Test
+    fun theSameAlertInTheNextCycleIsNotToldAgain() {
+        enable(ms(11, 0))
+        accept(cycle(listOf(ref(100, 3600, 11), annunciation(101, 1800, 5, 0xF06D, 11, 30, status = 0x33)), readAtMs = ms(12, 5), oldest = 100))
+        assertEquals(PumpNoticeKind.SET_CHANGE, notices.single().kind)
+        // confirmed on the pump: a new record of the same alert
+        accept(cycle(listOf(annunciation(102, 1900, 5, 0xF06D, 11, 30, status = 0x55)), readAtMs = ms(12, 10), newest = 102))
+        assertEquals(1, notices.size)
+        assertEquals(102L, PumpBtSource.store(app).noticeMark)
+        val lines = PumpBtJournal.tail.value.joinToString("\n")
+        assertTrue(lines, lines.contains("pump notice: type 0x06D at 11:30 - skipped (same alert)"))
+    }
+
+    @Test
+    fun theFirstRunTellsTheSignalsTheMemoryHoldsAlready() {
+        // as over an older build: the memory read the low reservoir already, nothing decided yet
+        enable(ms(11, 0))
+        accept(cycle(listOf(ref(100, 3600, 11), annunciation(101, 1800, 1, 0xF069, 11, 30)), readAtMs = ms(12, 5), oldest = 100))
+        val s = PumpBtSource.store(app)
+        s.noticeMark = null
+        s.noticeRecent = emptyMap()
+        notices.clear()
+        accept(cycle(listOf(sensor(102, 1850)), readAtMs = ms(12, 10), newest = 102))
+        assertEquals(PumpNoticeKind.LOW_RESERVOIR, notices.single().kind)
+        assertEquals(102L, s.noticeMark)
+        // and only once
+        accept(cycle(listOf(sensor(103, 1900)), readAtMs = ms(12, 15), newest = 103))
+        assertEquals(1, notices.size)
+    }
+
+    @Test
+    fun aFailingNotifierHoldsUpNeitherTheCycleNorTheMark() {
+        PumpBtSource.notice = { _, _ -> throw IllegalStateException("made-up notifier failure") }
+        enable(ms(11, 0))
+        accept(cycle(listOf(ref(100, 3600, 11), annunciation(101, 1800, 1, 0xF069, 11, 30)), readAtMs = ms(12, 5), oldest = 100).withBasal())
+        // the cycle went on to its end: the intake had the snapshot
+        assertEquals(ms(12, 5), PumpBtSource.state.value.lastCycleAtMs)
+        assertTrue(snapshots.isNotEmpty())
+        assertEquals(101L, PumpBtSource.store(app).noticeMark)
+        val lines = PumpBtJournal.tail.value.joinToString("\n")
+        assertTrue(lines, lines.contains("pump notice: type 0x069 at 11:30 - not shown (failed)"))
     }
 
     @Test

@@ -52,8 +52,11 @@ class PumpNoticeRulesTest {
         return raw(0xF010, seq, 0, body(flags, id, type, status, tail))
     }
 
-    private fun decide(records: List<RawHistoryRecord>, mark: Long?, newPump: Boolean = false, newest: Long? = records.maxOfOrNull { it.sequence }) =
-        PumpNoticeRules.decide(records, mark, newPump, newest, readAt, ZONE)
+    /** [records] - the history memory after the cycle, its number [contiguousTo] (by default its last record). */
+    private fun decide(
+        records: List<RawHistoryRecord>, mark: Long?, newPump: Boolean = false, newest: Long? = records.maxOfOrNull { it.sequence },
+        contiguousTo: Long? = records.maxOfOrNull { it.sequence }, recent: Map<Int, Long> = emptyMap(), readAtMs: Long = readAt,
+    ) = PumpNoticeRules.decide(records, contiguousTo, mark, newPump, newest, recent, readAtMs, ZONE)
 
     // --- the record ---------------------------------------------------------------------------------------------------
 
@@ -210,7 +213,67 @@ class PumpNoticeRulesTest {
             listOf(ann(101, 9, 0xF069, at(11, 0), status = 0x33), ann(102, 9, 0xF069, at(11, 0), status = 0x55), ann(103, 4, 0xF06A, at(11, 5))),
             mark = 100,
         )
-        assertEquals(listOf(101L, 103L), plan.decisions.map { it.sequence })
+        assertEquals(listOf(101L, 102L, 103L), plan.decisions.map { it.sequence })
+        assertEquals(
+            listOf(PumpNoticeOutcome.SHOW, PumpNoticeOutcome.SKIP_SAME, PumpNoticeOutcome.SHOW),
+            plan.decisions.map { it.outcome },
+        )
+        assertEquals(mapOf(9 to readAt, 4 to readAt), plan.recent)
+    }
+
+    @Test
+    fun theSameAlertInALaterCycleIsNotToldAgainWithin12Hours() {
+        val first = decide(listOf(ann(101, 9, 0xF069, at(11, 0), status = 0x33)), mark = 100)
+        assertEquals(PumpNoticeOutcome.SHOW, first.decisions.single().outcome)
+        // the next cycle: the same alert confirmed on the pump (a new record, another status)
+        val later = ms(12, 10)
+        val second = decide(
+            listOf(ann(101, 9, 0xF069, at(11, 0)), ann(102, 9, 0xF069, at(11, 0), status = 0x55)),
+            mark = first.mark, recent = first.recent, readAtMs = later,
+        )
+        assertEquals(PumpNoticeOutcome.SKIP_SAME, second.decisions.single().outcome)
+        assertEquals(mapOf(9 to readAt), second.recent) // kept with the time it was told
+        // after 12 h the id is forgotten
+        val third = decide(listOf(ann(103, 9, 0xF069, at(1, 0, day = 16))), mark = 102, recent = second.recent, readAtMs = ms(1, 5, day = 16))
+        assertEquals(PumpNoticeOutcome.SHOW, third.decisions.single().outcome)
+        assertEquals(setOf(9), third.recent.keys)
+    }
+
+    @Test
+    fun aRecordFromAHoleIsToldWhenTheHoleIsFilled() {
+        // 105 did not come: the memory's number stays at 104, 106 waits
+        val one = decide(listOf(ann(104, 1, 0xF06C, at(11, 0)), ann(106, 3, 0xF06A, at(11, 10))), mark = 103, contiguousTo = 104)
+        assertEquals(listOf(104L), one.decisions.map { it.sequence })
+        assertEquals(104L, one.mark)
+        // the next cycle brings 105: 105 and 106 are told
+        val two = decide(
+            listOf(ann(104, 1, 0xF06C, at(11, 0)), ann(105, 2, 0xF069, at(11, 5)), ann(106, 3, 0xF06A, at(11, 10))),
+            mark = one.mark, contiguousTo = 106, recent = one.recent,
+        )
+        assertEquals(listOf(105L, 106L), two.decisions.map { it.sequence })
+        assertTrue(two.decisions.all { it.outcome == PumpNoticeOutcome.SHOW })
+        assertEquals(106L, two.mark)
+        // nothing came without a gap: nothing decided, the mark stays
+        val none = decide(listOf(ann(108, 4, 0xF069, at(11, 20))), mark = 106, contiguousTo = null)
+        assertTrue(none.decisions.isEmpty())
+        assertEquals(106L, none.mark)
+    }
+
+    @Test
+    fun aPumpTimeFromTheFutureOrBefore2020IsNotBelieved() {
+        // 50 min ahead of the read - believed; 1 h 30 min ahead and a lost clock (2019) - the read time counts
+        val plan = decide(
+            listOf(
+                ann(101, 1, 0xF069, at(12, 50)),
+                ann(102, 2, 0xF06D, at(13, 30)),
+                ann(103, 3, 0xF06C, LocalDateTime.of(2019, 12, 31, 23, 0)),
+            ),
+            mark = 100,
+        )
+        assertEquals(listOf(true, false, false), plan.decisions.map { it.notice.fromPump })
+        assertEquals(listOf(at(12, 50), at(12, 0), at(12, 0)), plan.decisions.map { it.notice.at })
+        assertTrue(plan.decisions.all { it.outcome == PumpNoticeOutcome.SHOW })
+        assertEquals(ms(12, 0), plan.decisions[2].notice.whenMs)
     }
 
     @Test
