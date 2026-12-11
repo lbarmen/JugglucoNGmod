@@ -78,9 +78,13 @@ class PhoneAlarmTest {
     private lateinit var app: Context
     private lateinit var realReply: (Context, String, ByteArray) -> Unit
     private lateinit var realAct: (Context, ByteArray) -> Unit
+    private lateinit var realPush: (String) -> Unit
 
     private val replies = mutableListOf<Got>()
     private val acts = mutableListOf<Act>()
+
+    /** The phones upstream's acknowledgements went to once more. */
+    private val pushed = mutableListOf<String>()
     private val controllers = mutableListOf<ActivityController<ModAlarmActivity>>()
 
     private val low = AlertType.LOW.id
@@ -112,6 +116,8 @@ class PhoneAlarmTest {
             replies += AlarmRelayMessages.decodeGot(data)!!
         }
         PhoneAlarm.act = { _, data -> acts += AlarmRelayMessages.decodeAct(data)!! }
+        realPush = PhoneAlarm.pushAcks
+        PhoneAlarm.pushAcks = { pushed += it }
         t0 = System.currentTimeMillis() - 1_000L
     }
 
@@ -119,6 +125,7 @@ class PhoneAlarmTest {
     fun tearDown() {
         PhoneAlarm.reply = realReply
         PhoneAlarm.act = realAct
+        PhoneAlarm.pushAcks = realPush
         controllers.forEach { runCatching { it.pause().stop().destroy() } }
         PhoneAlarm.resetForTest()
         SnoozeButton.resetForTest()
@@ -486,6 +493,41 @@ class PhoneAlarmTest {
         assertOver()
     }
 
+    @Test
+    fun anAcknowledgementThePhoneMayHaveMissedGoesToItAgain() {
+        // stopped here out of the phone's reach; the phone alarms on
+        AlertActions.handle(low, null, 15)
+        val id = System.currentTimeMillis() + 20_000L
+        fromPhone(alarm(id = id))
+        assertEquals(listOf("phone"), pushed)
+        assertVibrates("as before: it is the phone's to stop")
+        fromPhone(End(low, id))
+        // silent here, and told all the same
+        fromPhone(alarm(id = t0))
+        assertSilent()
+        assertEquals(2, pushed.size)
+        // neither a kind that was not stopped, nor a test and a custom alarm
+        fromPhone(alarm(kind = high, id = id + 1))
+        fromPhone(alarm(id = id + 2, test = true))
+        fromPhone(alarm(id = id + 3, custom = true))
+        assertEquals(2, pushed.size)
+    }
+
+    @Test
+    fun anAcknowledgementThatIsOverDoesNotGoAgain() {
+        acknowledgedOnThePhone(low, at = t0 - 20 * 60_000L, forMs = 15 * 60_000L)
+        fromPhone(alarm())
+        assertTrue(pushed.isEmpty())
+    }
+
+    @Test
+    fun aFailureToRepeatTheAcknowledgementIsNoFailureOfTheAlarm() {
+        PhoneAlarm.pushAcks = { throw IllegalStateException("made-up") }
+        AlertActions.handle(low, null, 15)
+        fromPhone(alarm(id = System.currentTimeMillis() + 20_000L))
+        assertVibrates()
+    }
+
     // ------------------------------------------------------------------ the order of messages
 
     @Test
@@ -510,6 +552,24 @@ class PhoneAlarmTest {
             fromPhone(alarm(ringAt = ringAt))
             assertOver("$ringAt")
         }
+    }
+
+    @Test
+    fun theEndOfALaterNumberEndsTheAlarmHere() {
+        // the phone told it again under a new number, and that message was lost
+        fromPhone(alarm())
+        openScreen()
+        val later = t0 + 360_000L
+        fromPhone(End(low, later))
+        assertOver()
+        for (id in listOf(t0, later)) {
+            fromPhone(alarm(id = id, ringAt = later + 60_000L))
+            assertSilent("$id")
+        }
+        // an hour later it is nothing of this alarm's (the phone's clock jumped)
+        fromPhone(alarm(id = later + 1))
+        fromPhone(End(low, later + 1 + 60 * 60_000L))
+        assertVibrates()
     }
 
     @Test
@@ -709,9 +769,19 @@ class PhoneAlarmTest {
     }
 
     @Test
+    fun theHardwareButtonSnoozesInTheMinuteOfSilenceToo() {
+        fromPhone(alarm())
+        pass(419)
+        assertSilent("6:59")
+        assertEquals(low, SnoozeButton.press(app, System.currentTimeMillis(), 10_000L) { _, _, _ -> })
+        assertTrue(SnoozeManager.isSnoozed(AlertType.LOW))
+        assertNull(PhoneAlarm.rules.current)
+    }
+
+    @Test
     fun theHardwareButtonLeavesAnAlarmThatVibratedOutToThePhone() {
         fromPhone(alarm())
-        pass(301)
+        pass(421)
         assertNull(SnoozeButton.press(app, System.currentTimeMillis(), 10_000L) { _, _, _ -> })
         assertFalse(SnoozeManager.isSnoozed(AlertType.LOW))
         assertTrue(acknowledgements().isEmpty())
@@ -735,6 +805,31 @@ class PhoneAlarmTest {
         assertVibrates()
         fromPhone(alarm(ringAt = t0 + 60_000L, quiet = true))
         assertSilent()
+    }
+
+    private fun keepsScreenOn(activity: ModAlarmActivity): Boolean =
+        activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+
+    @Test
+    fun theScreenOfASilentAlarmMayGoDarkAfterAMinute() {
+        fromPhone(alarm(quiet = true))
+        val activity = openScreen()
+        pass(59)
+        assertTrue(keepsScreenOn(activity))
+        pass(2)
+        assertFalse(keepsScreenOn(activity))
+        assertFalse(activity.isFinishing)
+    }
+
+    @Test
+    fun theScreenOfAnAlarmThatVibratesAgainStaysOn() {
+        fromPhone(alarm(quiet = true))
+        val activity = openScreen()
+        pass(30)
+        fromPhone(alarm(ringAt = t0 + 30_000L))
+        pass(45)
+        assertVibrates()
+        assertTrue(keepsScreenOn(activity))
     }
 
     private fun doNotDisturb(kind: Int, mayDisturb: Boolean) {

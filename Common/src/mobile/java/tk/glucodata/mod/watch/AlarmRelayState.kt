@@ -41,7 +41,10 @@ class AlarmRelayState {
         val rate: Float = Float.NaN,
     )
 
-    /** An ordinary alarm whose place a signal loss or "signal restored" took: upstream shows it no more. */
+    /**
+     * An ordinary alarm whose place another one took that says nothing about its reason ([takesPlaceOnly]): upstream
+     * shows it no more, and its reason may still be there.
+     */
     data class Displaced(val kind: Int, val begunAtMs: Long, val value: String, val text: String, val rate: Float)
 
     var going: Going? = null
@@ -52,7 +55,8 @@ class AlarmRelayState {
         private set
 
     /** When the last alarm was over. */
-    private var endedAtMs = 0L
+    var endedAtMs = 0L
+        private set
 
     private var lastId = 0L
 
@@ -112,9 +116,8 @@ class AlarmRelayState {
      */
     fun onRecall(nowMs: Long): Boolean {
         val g = going ?: return false
-        if (!recalls(g) || g.quiet) return false
+        if (!recalls(g, nowMs) || g.quiet) return false
         if (nowMs - g.ringAtMs < RECALL_MS && g.ringAtMs - nowMs <= CLOCK_JUMP_MS) return false
-        if (g.kind in KINDS_WITHOUT_END && nowMs - g.begunAtMs >= MAX_RING_AGE_MS) return false
         val id = maxOf(nowMs, lastId + 1)
         lastId = id
         going = g.copy(id = id, ringAtMs = nowMs)
@@ -130,7 +133,10 @@ class AlarmRelayState {
         if (going != null || nowMs - endedAtMs in 0 until RESUME_MS) return false
         displaced = null
         if (!alive(d)) return false
+        // what was muted stays so: the alarm that took the place may still be found (its sound, its mark)
+        val muted = mutedKind
         begin(Ring(d.kind, null, false, nowMs, d.value, d.text, d.rate))
+        mutedKind = muted
         going = going?.copy(begunAtMs = d.begunAtMs, resumed = true)
         return true
     }
@@ -157,12 +163,10 @@ class AlarmRelayState {
 
     private fun begin(ring: Ring) {
         val before = going
-        if (ring.custom == null && !ring.test) {
-            if (ring.kind !in KINDS_OF_SIGNAL) {
-                displaced = null
-            } else if (before != null && before.ordinary && before.kind !in KINDS_OF_SIGNAL) {
-                displaced = Displaced(before.kind, before.begunAtMs, before.value, before.text, before.rate)
-            }
+        if (before != null && before.ordinary && takesPlaceOnly(ring, before.kind)) {
+            displaced = Displaced(before.kind, before.begunAtMs, before.value, before.text, before.rate)
+        } else if (ring.custom == null && !ring.test && ring.kind !in KINDS_OVER_OTHERS) {
+            displaced = null
         }
         val id = maxOf(ring.presentedAtMs, lastId + 1)
         lastId = id
@@ -190,14 +194,26 @@ class AlarmRelayState {
         /** Between an end and the alarm that goes on again: "signal restored" may come right behind a loss. */
         const val RESUME_MS = 8_000L
 
-        /** Signal loss, "signal restored". */
-        private val KINDS_OF_SIGNAL = setOf(4, 14)
+        /** Signal loss, missed reading, sensor expiry, "signal restored": not about the glucose. */
+        private val KINDS_OVER_OTHERS = setOf(4, 9, 11, 14)
+
+        /** Low, very low: these come back from behind a custom alert or a test as well. */
+        private val KINDS_LOW = setOf(0, 5)
 
         /** Sensor expiry, falling fast, rising fast: upstream resets their episodes late or never. */
         private val KINDS_WITHOUT_END = setOf(11, 12, 13)
 
         /** The watch is told again about [g] while it goes on. */
         fun recalls(g: Going): Boolean = g.custom == null && g.kind != 14
+
+        /** The same at [nowMs], the kinds upstream never ends counted. */
+        fun recalls(g: Going, nowMs: Long): Boolean =
+            recalls(g) && !(g.kind in KINDS_WITHOUT_END && nowMs - g.begunAtMs >= MAX_RING_AGE_MS)
+
+        /** [ring] takes the place of an ordinary alarm of [kind] without being news about its reason. */
+        private fun takesPlaceOnly(ring: Ring, kind: Int): Boolean =
+            if (ring.custom != null || ring.test) kind in KINDS_LOW
+            else ring.kind in KINDS_OVER_OTHERS && kind !in KINDS_OVER_OTHERS
 
         fun newRing(lastRingAtMs: Long, presentedAtMs: Long): Boolean =
             presentedAtMs - lastRingAtMs >= RING_GAP_MS || lastRingAtMs - presentedAtMs > CLOCK_JUMP_MS
@@ -206,8 +222,8 @@ class AlarmRelayState {
 
 /**
  * The message the watch is to get - an alarm or its end - and when to send it again (pure, tested): until the watch's
- * "got it" ([AlarmRelayMessages.Got]), after [RETRY_MS]; an alarm then once at every look while it goes on, an end no
- * more.
+ * "got it" ([AlarmRelayMessages.Got]), after [RETRY_MS] (an end - the first [END_RETRIES] of them); then once at every
+ * look, an alarm while it goes on, an end as long as [AlarmRelay] says.
  */
 class AlarmOutbox {
 
@@ -234,8 +250,12 @@ class AlarmOutbox {
         return wait
     }
 
-    /** All timed sends are made and the watch has not answered: an alarm may go once more now. */
-    fun dueAtLook(): Boolean = !delivered && message is AlarmRelayMessages.Alarm && attempts >= RETRY_MS.size
+    /** All timed sends are made and the watch has not answered: the message may go once more now. */
+    fun dueAtLook(): Boolean = !delivered && when (message) {
+        is AlarmRelayMessages.Alarm -> attempts >= RETRY_MS.size
+        is AlarmRelayMessages.End -> attempts >= END_RETRIES
+        else -> false
+    }
 
     /** The watch's answer: true when it is about the message here. */
     fun got(got: AlarmRelayMessages.Got): Boolean {

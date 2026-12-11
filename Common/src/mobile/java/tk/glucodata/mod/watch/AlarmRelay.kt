@@ -50,8 +50,8 @@ import tk.glucodata.ui.MobileAlarmActivityHost
  *
  * **Going on** ([isGoing]): an ordinary alert - [OngoingAlert.isGoingOn]; "signal loss" (upstream opens no episode for
  * it) - until it is acknowledged or a new reading comes; a test - until it is stopped; "signal restored" and a custom
- * alert - while the phone rings. An alarm whose place a signal loss took goes on again after it while upstream's
- * episode is alive ([AlarmRelayState.onIdle]).
+ * alert - while the phone rings. An alarm whose place a signal loss or the like took goes on again after it while
+ * upstream's episode is alive ([AlarmRelayState.onIdle]).
  *
  * **Again** (the owner, 11.12: "until it is switched off"). The watch vibrates 5 minutes and is silent for one; an
  * alarm still going on then goes to it once more under a new number ([AlarmRelayState.onRecall]), whatever repeat is set
@@ -59,7 +59,8 @@ import tk.glucodata.ui.MobileAlarmActivityHost
  * signal loss no data refresh comes. Out of reach nothing comes and the watch stays silent.
  *
  * **End.** Upstream's acknowledgement of either side is kept in their `wear_alert_ack` preferences - our listener sees
- * it at once; everything else by the checks (every 5 s while an alarm is young, then at every data refresh).
+ * it at once; everything else by the checks (every 5 s while an alarm is young, then at every data refresh). The
+ * watch is told until it says it heard, up to half an hour.
  *
  * Messages: [AlarmRelayMessages]; to reachable watches with [AlarmRelayMessages.CAPABILITY_ALARM] (to every one of ours
  * when none declares it) and only with upstream's companion switch on. State on the main thread, sends on our own. The log has no alert kinds and values.
@@ -237,7 +238,8 @@ object AlarmRelay {
                     state.end(found, now)?.let { tellEnd(it) }
                 }
             }
-            if (state.onFound(found, now)) {
+            // (an alert snoozed ahead of time is still found: it goes to no watch)
+            if (!isSnoozed(found) && state.onFound(found, now)) {
                 tellAlarm("found")
             } else if (state.onIdle(now) { episodeAlive(it.kind, it.begunAtMs) }) {
                 tellAlarm("resumed")
@@ -249,18 +251,37 @@ object AlarmRelay {
                     if (rings || loud) tellAlarm(if (rings) "sound" else "quiet window over")
                     else if (state.onRecall(now)) tellAlarm("again")
                     else if (outbox.dueAtLook() && now - g.ringAtMs in 0..AlarmRelayState.MAX_RING_AGE_MS) transmit()
+                } else if (outbox.dueAtLook() && endAwaited(now)) {
+                    transmit()
                 }
             }
             main.removeCallbacks(watchLook)
             val g = state.going
             if (g != null) {
-                if (now - g.ringAtMs < WATCHED_MS) main.postDelayed(watchLook, LOOK_MS)
+                // (a test switched off on the phone: nothing tells us, and the watch should stop at once)
+                if (g.test || now - g.ringAtMs < WATCHED_MS) main.postDelayed(watchLook, LOOK_MS)
             } else if (state.displaced != null) {
                 main.postDelayed(watchLook, AlarmRelayState.RESUME_MS)
             }
         } catch (t: Throwable) {
             ModWatchLog.w("alarm relay look failed: ${t.javaClass.simpleName}")
         }
+    }
+
+    /** No alarm goes on and the watch has not heard yet that the last one is over. */
+    private fun endAwaited(nowMs: Long): Boolean = state.going == null && !outbox.delivered &&
+        outbox.message is AlarmRelayMessages.End && nowMs - state.endedAtMs in 0..AlarmRelayState.MAX_RING_AGE_MS
+
+    private fun isSnoozed(kind: Int?): Boolean {
+        val type = AlertType.fromId(kind ?: return false) ?: return false
+        return SnoozeManager.isSnoozed(type)
+    }
+
+    /** Our exact alarm came: a look, and the next one while the alarm goes on - this look may have told nothing. */
+    internal fun onWake() {
+        look()
+        val g = state.going ?: return
+        if (AlarmRelayState.recalls(g, System.currentTimeMillis())) wakeForRecall()
     }
 
     /**
@@ -279,7 +300,7 @@ object AlarmRelay {
             !Notify.isCurrentStandardAlert(kind) -> false
             type == AlertType.LOSS -> !WearAlertSync.shouldCloseAlarm(kind, begunAtMs) && lastReadingAtMs() <= begunAtMs
             type == AlertType.SIGNAL_RESTORED -> nowMs - ringAtMs in 0 until SOUND_GRACE_MS || soundOn(kind, null)
-            else -> OngoingAlert.isGoingOn(type)
+            else -> OngoingAlert.isGoingOn(type) && !SnoozeManager.isSnoozed(type)
         }
     }
 
@@ -503,12 +524,20 @@ object AlarmRelay {
         }
     }
 
-    /** Our watch app became reachable: an alarm still going on goes to it (again). Any thread. */
+    /** Our watch app became reachable: an alarm still going on, or its end, goes to it (again). Any thread. */
     fun onWatchAppeared() {
         main.post {
             val a = app ?: return@post
-            val g = state.going ?: return@post
             val now = System.currentTimeMillis()
+            val g = state.going
+            if (g == null) {
+                // "over" that never got there
+                if (endAwaited(now)) {
+                    outbox.message?.let { outbox.put(it) }
+                    transmit()
+                }
+                return@post
+            }
             if (now - g.ringAtMs !in 0..AlarmRelayState.MAX_RING_AGE_MS) return@post
             outbox.put(message(g, now))
             transmit()
@@ -542,7 +571,7 @@ class AlarmRelayReceiver : BroadcastReceiver() {
             ModWatchLog.w("alarm relay: not kept awake: ${t.javaClass.simpleName}")
         }
         try {
-            AlarmRelay.look()
+            AlarmRelay.onWake()
         } catch (t: Throwable) {
             ModWatchLog.w("alarm relay: wake failed: ${t.javaClass.simpleName}")
         }

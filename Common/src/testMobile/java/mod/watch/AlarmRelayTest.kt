@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import tk.glucodata.AlertDeliveryPolicy
 import tk.glucodata.Notify
 import tk.glucodata.WearAlertAcknowledgement
 import tk.glucodata.WearAlertSync
@@ -34,6 +35,7 @@ import tk.glucodata.alerts.AlertActions
 import tk.glucodata.alerts.AlertConfig
 import tk.glucodata.alerts.AlertStateTracker
 import tk.glucodata.alerts.AlertType
+import tk.glucodata.alerts.QuietWindow
 import tk.glucodata.alerts.SnoozeManager
 import tk.glucodata.mod.watch.AlarmRelay
 import tk.glucodata.mod.watch.AlarmRelayMessages
@@ -45,6 +47,7 @@ import tk.glucodata.mod.watch.AlarmRelayMessages.Got
 import tk.glucodata.mod.watch.AlarmRelayMessages.None
 import tk.glucodata.mod.watch.AlarmRelayReceiver
 import tk.glucodata.mod.watch.AlarmRelayState
+import tk.glucodata.mod.watch.OngoingAlert
 import tk.glucodata.ui.AlarmActivity
 import tk.glucodata.ui.AlarmActivityAccess
 import tk.glucodata.ui.MobileAlarmActivityHost
@@ -152,6 +155,7 @@ class AlarmRelayTest {
     private fun acknowledgements(): Map<String, *> = app.getSharedPreferences("wear_alert_ack", 0).all
 
     private fun wakes() = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
+        .filter { shadowOf(it.operation).savedIntent.component?.className == AlarmRelayReceiver::class.java.name }
 
     private fun source(path: String): String =
         listOf(File(path), File("Common/$path")).first { it.isFile }.readText()
@@ -300,6 +304,40 @@ class AlarmRelayTest {
     }
 
     @Test
+    fun anAlertSnoozedAheadOfTimeEndsOnTheWatchToo() {
+        val m = alarm(AlertType.LOW)
+        SnoozeManager.preemptiveSnooze(snoozeLow = true, snoozeHigh = false, durationMinutes = 30)
+        assertTrue("upstream's alert itself goes on", OngoingAlert.isGoingOn(AlertType.LOW))
+        assertEquals(listOf(End(low, m.id)), look())
+        for (n in 1..3) assertEquals(emptyList<Any>(), look())
+        // not even when nothing is remembered of it
+        AlarmRelay.state.resetForTest()
+        assertEquals(emptyList<Any>(), look())
+        assertNull(AlarmRelay.state.going)
+        // another alert is not its business
+        assertEquals(high, alarm(AlertType.HIGH).kind)
+    }
+
+    @Test
+    fun aTestSwitchedOffOnThePhoneEndsWithinSeconds() {
+        // rung 4 minutes ago: an ordinary alarm is no longer looked at every 5 seconds
+        val m = testAlarm(AlertType.LOW, now() - 4 * minute)
+        AlarmRelay.onMessage(AlarmRelayMessages.PATH_GOT,
+            AlarmRelayMessages.encodeGot(Got(AlarmRelayMessages.WHAT_ALARM, m.id, m.ringAtMs)), "w")
+        pass(20)
+        sentNow()
+        OngoingAlertTest.presented = -1
+        pass(5)
+        assertEquals(listOf(End(low, m.id)), messages())
+        alarm(AlertType.HIGH, now() - 4 * minute)
+        pass(20)
+        AlertStateTracker.resetState(AlertType.HIGH)
+        sentNow()
+        pass(10)
+        assertTrue(messages().none { it is End })
+    }
+
+    @Test
     fun theSameAlarmNextTimeIsANewNumber() {
         val first = alarm(AlertType.LOW)
         AlertStateTracker.resetState(AlertType.LOW)
@@ -341,6 +379,54 @@ class AlarmRelayTest {
         look()
         pass(300)
         assertEquals(List(3) { End(low, m.id) }, messages())
+    }
+
+    /** The last end was [ms] ago. */
+    private fun endedAgo(ms: Long) = AlarmRelayState::class.java.getDeclaredField("endedAtMs").apply { isAccessible = true }
+        .setLong(AlarmRelay.state, now() - ms)
+
+    @Test
+    fun anEndTheWatchDidNotHearGoesAtEveryLookForHalfAnHour() {
+        val m = alarm(AlertType.LOW)
+        AlertStateTracker.resetState(AlertType.LOW)
+        look()
+        pass(60)
+        sentNow()
+        for (n in 1..3) assertEquals(listOf(End(low, m.id)), look())
+        endedAgo(29 * minute)
+        assertEquals(listOf(End(low, m.id)), look())
+        endedAgo(31 * minute)
+        assertEquals(emptyList<Any>(), look())
+        // heard
+        endedAgo(minute)
+        assertEquals(1, look().size)
+        AlarmRelay.onMessage(AlarmRelayMessages.PATH_GOT,
+            AlarmRelayMessages.encodeGot(Got(AlarmRelayMessages.WHAT_END, m.id, 0L)), "w")
+        settle()
+        assertEquals(emptyList<Any>(), look())
+    }
+
+    @Test
+    fun aWatchThatCameBackIsToldTheEndItDidNotHear() {
+        val m = alarm(AlertType.LOW)
+        AlertStateTracker.resetState(AlertType.LOW)
+        look()
+        pass(60)
+        sentNow()
+        AlarmRelay.onWatchAppeared()
+        assertEquals(listOf(End(low, m.id)), messages())
+        // and by the clock again
+        pass(3)
+        assertEquals(listOf(End(low, m.id)), messages())
+        endedAgo(31 * minute)
+        AlarmRelay.onWatchAppeared()
+        assertEquals(emptyList<Any>(), messages())
+        endedAgo(minute)
+        AlarmRelay.onMessage(AlarmRelayMessages.PATH_GOT,
+            AlarmRelayMessages.encodeGot(Got(AlarmRelayMessages.WHAT_END, m.id, 0L)), "w")
+        settle()
+        AlarmRelay.onWatchAppeared()
+        assertEquals(emptyList<Any>(), messages())
     }
 
     @Test
@@ -400,6 +486,33 @@ class AlarmRelayTest {
         assertTrue(messages().single() is Alarm)
         assertEquals("set anew", 1, wakes().size)
         assertTrue(org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock().isHeld)
+    }
+
+    @Test
+    fun ourAlarmClockIsSetAgainWhenTheQuietWindowTookTheVibration() {
+        try {
+            QuietWindow.startFor(app, 60 * minute, AlertDeliveryPolicy.QUIET_NOTIFICATION_ONLY)
+            val m = alarm(AlertType.HIGH, now() - 7 * minute)
+            assertTrue(m.quiet)
+            pass(120)
+            val before = SystemClock.elapsedRealtime()
+            sentNow()
+            AlarmRelayReceiver().onReceive(app, Intent())
+            assertTrue("no vibration, no word", messages().none { (it as Alarm).id != m.id })
+            assertEquals(before + AlarmRelayState.RECALL_MS + 500L, wakes().single().triggerAtTime)
+        } finally {
+            QuietWindow.end(app)
+        }
+    }
+
+    @Test
+    fun ourAlarmClockStopsForAKindUpstreamNeverEnds() {
+        OngoingAlertTest.alertGoingOn(AlertType.RISING_FAST)
+        AlarmRelay.state.onRing(AlarmRelayState.Ring(AlertType.RISING_FAST.id, null, false, now() - 31 * minute))
+        AlarmRelayReceiver().onReceive(app, Intent())
+        assertEquals(emptyList<Any>(), messages())
+        assertNotNull(AlarmRelay.state.going)
+        assertTrue(wakes().isEmpty())
     }
 
     @Test
@@ -522,10 +635,10 @@ class AlarmRelayTest {
         val answer = ask(AlertType.PRE_LOW.id, "w2")
         assertEquals("w2", answer.nodeId)
         assertEquals(m.id, (answer.message as Alarm).id)
-        assertTrue((answer.message as Alarm).sentAtMs > m.sentAtMs)
+        assertTrue(answer.message.sentAtMs > m.sentAtMs)
         // later than it every "none"
         AlertStateTracker.resetState(AlertType.LOW)
-        assertTrue((ask(low).message as None).sentAtMs > (answer.message as Alarm).sentAtMs)
+        assertTrue((ask(low).message as None).sentAtMs > answer.message.sentAtMs)
     }
 
     @Test

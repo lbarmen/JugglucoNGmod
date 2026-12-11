@@ -443,14 +443,80 @@ class AlarmRelayStateTest {
     }
 
     @Test
-    fun aTestOrACustomAlarmNeitherDisplacesNorIsKept() {
-        for (over in listOf(ring(t0 + minute, kind = loss, test = true), ring(t0 + minute, kind = loss, custom = "a"),
-            ring(t0 + minute, kind = high))) {
+    fun theAlarmsThatAreNotAboutTheGlucoseKeepEveryOtherBehindThem() {
+        val over = listOf(AlertType.LOSS, AlertType.MISSED_READING, AlertType.SENSOR_EXPIRY, AlertType.SIGNAL_RESTORED)
+        for (top in over) for (type in AlertType.settingsEntries) {
+            val other = AlarmRelayState()
+            other.onRing(ring(t0, kind = type.id))
+            if (top != type) other.onRing(ring(t0 + minute, kind = top.id))
+            assertEquals("${type.name} under ${top.name}", type.id.takeIf { type !in over }, other.displaced?.kind)
+        }
+        // any other ordinary alarm is news
+        for (top in AlertType.settingsEntries.filter { it !in over && it != AlertType.LOW }) {
             val other = AlarmRelayState()
             other.onRing(ring(t0))
-            other.onRing(over)
-            assertNull("$over", other.displaced)
+            other.onRing(ring(t0 + minute, kind = top.id))
+            assertNull(top.name, other.displaced)
         }
+    }
+
+    @Test
+    fun aChainOfThemForgetsNothing() {
+        state.onRing(ring(t0))
+        for ((n, type) in listOf(AlertType.LOSS, AlertType.MISSED_READING, AlertType.SIGNAL_RESTORED, AlertType.SENSOR_EXPIRY).withIndex()) {
+            state.onRing(ring(t0 + (n + 1) * minute, kind = type.id))
+            assertEquals(type.name, low, state.displaced?.kind)
+            if (n == 1) state.end(null, t0 + 2 * minute + second) // ended or taken over, the same
+        }
+        state.end(null, t0 + 5 * minute)
+        assertTrue(state.onIdle(t0 + 6 * minute) { it.kind == low && it.begunAtMs == t0 })
+    }
+
+    @Test
+    fun aLowAlarmComesBackFromBehindATestAndACustomAlarm() {
+        for (kind in listOf(low, AlertType.VERY_LOW.id)) {
+            for (over in listOf(ring(t0 + minute, kind = high, test = true), ring(t0 + minute, kind = kind, test = true),
+                ring(t0 + minute, kind = loss, test = true), ring(t0 + minute, kind = high, custom = "a"),
+                ring(t0 + minute, kind = kind, custom = "a"))) {
+                val other = AlarmRelayState()
+                other.onRing(ring(t0, kind = kind))
+                other.onRing(over)
+                assertEquals("$over", kind, other.displaced?.kind)
+                other.end(null, t0 + 2 * minute)
+                assertTrue("$over", other.onIdle(t0 + 3 * minute) { true })
+                assertEquals(kind, other.going!!.kind)
+                assertEquals(t0, other.going!!.begunAtMs)
+            }
+        }
+        for (kind in listOf(high, AlertType.PRE_LOW.id, AlertType.FALLING_FAST.id)) {
+            for (over in listOf(ring(t0 + minute, test = true), ring(t0 + minute, custom = "a"))) {
+                val other = AlarmRelayState()
+                other.onRing(ring(t0, kind = kind))
+                other.onRing(over)
+                assertNull("$kind under $over", other.displaced)
+            }
+        }
+    }
+
+    @Test
+    fun theOneThatTookThePlaceIsNotFoundAgainAfterTheReturn() {
+        // "signal restored": over, its mark or sound still there - the two would take each other's place for ever
+        state.onRing(ring(t0))
+        state.onRing(ring(t0 + minute, kind = restored))
+        state.end(restored, t0 + 2 * minute)
+        assertFalse(state.onFound(restored, t0 + 2 * minute + second))
+        assertTrue(state.onIdle(t0 + 3 * minute) { true })
+        for (n in 1..5) {
+            assertFalse(state.onFound(restored, t0 + 3 * minute + n * second))
+            assertEquals(low, state.going!!.kind)
+        }
+        // gone once, it is a new one
+        assertFalse(state.onFound(null, t0 + 4 * minute))
+        assertTrue(state.onFound(restored, t0 + 5 * minute))
+    }
+
+    @Test
+    fun aTestOrACustomAlarmIsNotKept() {
         for (under in listOf(ring(t0, test = true), ring(t0, custom = "a"), ring(t0, kind = restored))) {
             val other = AlarmRelayState()
             other.onRing(under)
@@ -519,7 +585,16 @@ class AlarmRelayStateTest {
     @Test
     fun anEndGoesAgainThreeTimes() {
         box.put(End(low, t0))
-        assertEquals(listOf(3 * second, 6 * second, 12 * second, null, null), List(5) { box.sent() })
+        assertEquals(listOf(3 * second, 6 * second, 12 * second), List(3) {
+            assertFalse(box.dueAtLook())
+            box.sent()
+        })
+        assertNull(box.sent())
+        // then at every look until the watch heard it
+        assertTrue(box.dueAtLook())
+        assertNull(box.sent())
+        assertTrue(box.dueAtLook())
+        box.got(Got(AlarmRelayMessages.WHAT_END, t0, 0L))
         assertFalse(box.dueAtLook())
     }
 

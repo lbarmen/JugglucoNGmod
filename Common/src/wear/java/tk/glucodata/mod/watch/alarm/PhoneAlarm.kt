@@ -66,6 +66,9 @@ object PhoneAlarm {
 
     private const val MESSAGE_WAKE_MS = 10_000L
 
+    /** A silent alarm (the phone's quiet window) keeps the screen on this long. */
+    private const val QUIET_SCREEN_MS = 60_000L
+
     /** Sent again while the phone has not said "over". */
     private val ACT_AGAIN_MS = listOf(3_000L, 8_000L)
 
@@ -105,6 +108,9 @@ object PhoneAlarm {
         WatchPhoneLink.sendAsync(context, AlarmRelayMessages.PATH_ACT, data)
     }
 
+    @Volatile
+    internal var pushAcks: (String) -> Unit = { nodeId -> WearAlertSync.pushTo(nodeId) }
+
     // ------------------------------------------------------------------ messages
 
     /** A [AlarmRelayMessages.PATH_ALARM] message (the listener's thread) from [nodeId]. */
@@ -121,7 +127,7 @@ object PhoneAlarm {
         main.post {
             try {
                 when (message) {
-                    is AlarmRelayMessages.Alarm -> onAlarm(app, message)
+                    is AlarmRelayMessages.Alarm -> onAlarm(app, message, nodeId)
                     is AlarmRelayMessages.End -> onEnd(app, message)
                     is AlarmRelayMessages.None -> onNone(app, message)
                 }
@@ -144,8 +150,9 @@ object PhoneAlarm {
         return true
     }
 
-    private fun onAlarm(app: Context, alarm: AlarmRelayMessages.Alarm) {
+    private fun onAlarm(app: Context, alarm: AlarmRelayMessages.Alarm, nodeId: String?) {
         restoreKept(app)
+        if (alarm.ordinary && nodeId != null) repeatAcknowledgement(alarm.kind, nodeId)
         if (alarm.ordinary && acknowledgedSince(app, alarm)) {
             // stopped here already, the phone did not know yet
             if (rules.current?.id == alarm.id) finish(app, "acknowledged") else rules.forget(alarm.id)
@@ -166,10 +173,23 @@ object PhoneAlarm {
         ring(app, alarm)
     }
 
+    /**
+     * The phone alarms about a kind silenced here: the acknowledgement was made out of its reach and is not repeated by
+     * upstream's code until it finds the phone anew - so it goes again (an older one the phone drops). Does not wait.
+     */
+    private fun repeatAcknowledgement(kind: Int, nodeId: String) {
+        try {
+            if (WearAlertSync.shouldCloseAlarm(kind, 0L)) pushAcks(nodeId)
+        } catch (t: Throwable) {
+            ModWatchLog.w("phone alarm: acknowledgement not repeated: ${t.javaClass.simpleName}")
+        }
+    }
+
     private fun onEnd(app: Context, end: AlarmRelayMessages.End) {
         rules.forget(end.id)
         rules.endedByPhone(end.id)
-        if (rules.current?.id == end.id) finish(app, "the phone")
+        // (an earlier number too: the phone told it again under a new one, and that message was lost)
+        if (rules.endedBy(end.id)) finish(app, "the phone")
     }
 
     /**
@@ -199,12 +219,15 @@ object PhoneAlarm {
         if (alarm.quiet) {
             buzz.stop()
             sleep()
+            // nothing to feel: the screen need not shine for long
+            main.postDelayed({
+                if (rules.current?.let { it.id == id && it.quiet } == true) AlarmScreens.letPhoneAlarmSleep(id)
+            }, QUIET_SCREEN_MS)
             return
         }
         awakeForBuzz(app)
-        // another kind - another pattern
-        if (buzz.on && buzzKind != alarm.kind) buzz.stop()
-        buzzKind = alarm.kind
+        // every ring vibrates at once, with its own pattern: Android may have cut the running one short (screen off)
+        buzz.stop()
         buzz.start(
             app, alarm.kind, SystemClock.elapsedRealtime() + PhoneAlarmRules.BUZZ_MS,
             allowed = { vibrationAllowed(app) },
@@ -213,7 +236,6 @@ object PhoneAlarm {
         )
     }
 
-    private var buzzKind = -1
 
     /** [PhoneAlarmRules.BUZZ_MS] without a reaction: no more vibration, the screen stays and may go dark. */
     private fun quietDown(app: Context) {
@@ -429,11 +451,12 @@ object PhoneAlarm {
 
     /**
      * Our hardware "Snooze alarm" button: the phone's alarm here is snoozed; its kind, `null` - none. Main thread. Only
-     * one that rang within [PhoneAlarmRules.BUZZ_MS]: about an older one the phone, which the button asks as well, knows
-     * better - snoozing an alert that is over would silence its next real one.
+     * one that rang within [PhoneAlarmRules.SNOOZE_MS] (the minute of silence between two vibrations counted): about an
+     * older one the phone, which the button asks as well, knows better - snoozing an alert that is over would silence
+     * its next real one.
      */
     fun snoozeGoing(context: Context): Int? {
-        val alarm = rules.current?.takeIf { ringsHere(it.kind) } ?: return null
+        val alarm = rules.current?.takeIf { rangWithin(it.kind, PhoneAlarmRules.SNOOZE_MS) } ?: return null
         return if (act(context, alarm.id, AlarmRelayMessages.ACTION_SNOOZE)) alarm.kind else null
     }
 
@@ -476,8 +499,10 @@ object PhoneAlarm {
     fun isGoing(intent: Intent): Boolean = rules.current?.id == intent.getLongExtra(EXTRA_ID, 0L)
 
     /** The phone's alarm of [kind] rang here a moment ago: the watch's own one is the same. Any thread. */
-    fun ringsHere(kind: Int): Boolean =
-        shown?.let { it.first == kind && SystemClock.elapsedRealtime() - it.second < PhoneAlarmRules.BUZZ_MS } ?: false
+    fun ringsHere(kind: Int): Boolean = rangWithin(kind, PhoneAlarmRules.BUZZ_MS)
+
+    private fun rangWithin(kind: Int, ms: Long): Boolean =
+        shown?.let { it.first == kind && SystemClock.elapsedRealtime() - it.second < ms } ?: false
 
     // ------------------------------------------------------------------ the rest
 
@@ -567,7 +592,6 @@ object PhoneAlarm {
         shown = null
         ackListener = null
         restored = false
-        buzzKind = -1
         sleep()
         letGo(messageLock)
         // (of the application of the test before)
@@ -648,6 +672,9 @@ internal class PhoneAlarmRules {
 
     fun isEndedByPhone(id: Long): Boolean = id in overByPhone
 
+    /** The phone's "over" of [id] is about the alarm going on here: its number, or a later one of the same alarm. */
+    fun endedBy(id: Long): Boolean = current?.let { id - it.id in 0 until CLOCK_JUMP_MS } ?: false
+
     /** The alarm going on is over: returns it. */
     fun finish(): AlarmRelayMessages.Alarm? {
         val c = current ?: return null
@@ -683,6 +710,9 @@ internal class PhoneAlarmRules {
 
         /** A ring older than this when it was sent is no alarm any more. */
         const val MAX_RING_AGE_MS = 30 * 60_000L
+
+        /** The hardware button snoozes an alarm that rang this lately: 5 minutes of vibration, one of silence. */
+        const val SNOOZE_MS = 7 * 60_000L
 
         const val CLOCK_JUMP_MS = 60 * 60_000L
 
