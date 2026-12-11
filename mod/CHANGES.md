@@ -10,7 +10,14 @@ A new line goes into the "After …" section, in the same pull request (PR) as t
 
 ## After mod-1.3.3-33 (in `main`, no tag yet)
 For the user:
-- nothing yet.
+- 2026-12-11 — the phone and the watch alarm together. Until now each of them worked out its alarms by itself, from
+  its own copy of the readings, so one could alarm without the other. Now the phone decides and tells the watch at
+  once: the watch vibrates until the alarm is snoozed or dismissed on either of them or it is over - 5 minutes, a minute
+  of rest and again (until now it vibrated as long as the phone rings, up to a minute). The watch's
+  own alarm waits up to 30 s for the phone's word; when the phone does not answer (out of reach, off), the watch
+  alarms by itself as before. The phone's test button and custom alerts reach the watch as well. No sound on the
+  watch, as before; the phone's sound is unchanged. Both the phone and the watch app need this version; with an older
+  one on either side everything stays as it was. One line in the author's file (hook `alarm-lead`).
 
 Build and checks:
 - 2026-12-04 — the front page for the release mod-1.3.3-33: the download buttons lead to the latest release

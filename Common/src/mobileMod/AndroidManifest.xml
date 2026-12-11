@@ -113,6 +113,11 @@
             android:exported="false"
             android:label="@string/mod_calrem_settings_title"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
+        <!-- Watch block: while an alarm goes on, our exact alarm tells the watch about it again every 6 minutes (build 43,
+             AlarmRelay). Not exported: only our own PendingIntent sends it. -->
+        <receiver
+            android:name="tk.glucodata.mod.watch.AlarmRelayReceiver"
+            android:exported="false" />
         <!-- Widget "JugglucoNGmod": redrawn on upstream's in-package "new reading" broadcast (they send it to every
              receiver of the package), on the system's widget update and by our own explicit "N min ago" alarm.
              Not exported: the system's widget service and this app reach it anyway, other apps cannot fake a reading. -->
