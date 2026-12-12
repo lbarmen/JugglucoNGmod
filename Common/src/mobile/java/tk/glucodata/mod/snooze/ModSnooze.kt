@@ -119,12 +119,14 @@ object ModSnooze {
                     }
                 } else {
                     // Any earlier snooze of the type (ours, the alarm screen's) gets this end. One set by upstream's
-                    // button path also holds the watch's acknowledgement, which silences the type by itself: cleared
-                    // first (the watch learns it), or a shorter pause over a longer one would leave the longer silence.
-                    // The new snooze first, then the acknowledgement's cancel: no moment with neither.
-                    val acknowledged = WearAlertSync.isSuppressed(type.id)
+                    // button path (not preemptive: the alarm screen, the watch, our stop of a sounding alarm) also
+                    // holds the watch's acknowledgement with the same end, which silences the type by itself: its
+                    // cancel goes too (the watch learns it), or a shorter pause over a longer one would leave the
+                    // longer silence. The new snooze first, then the cancel: no moment with neither. (Not asked
+                    // through WearAlertSync.isSuppressed: build 43 gives it its own meaning, PhoneLeadsContractTest.)
+                    val buttonSnooze = SnoozeManager.getSnoozeState(type)?.isPreemptive == false
                     SnoozeManager.snoozeUntil(type, until, preemptive = true)
-                    if (acknowledged) WearAlertSync.onSnoozeCleared(type.id)
+                    if (buttonSnooze) WearAlertSync.onSnoozeCleared(type.id)
                 }
                 SnoozeManager.getSnoozeState(type)?.let { items[type.id.toString()] = it.snoozeUntilMillis }
             } catch (t: Throwable) {
