@@ -222,6 +222,18 @@ class ModSnoozeTest {
         assertTrue(ModSnooze.load(app).isEmpty)
     }
 
+    /** The same for a shorter second press: the former end written back is taken off (critic, second round). */
+    @Test
+    fun aCustomAlertWrittenBackWithTheEndOfALongerPressIsShortenedAgain() {
+        CustomAlertRepository.saveAll(listOf(CustomAlertConfig(id = "c-on", name = "made-up")))
+        ModSnooze.pause(app, PauseGroup.ALL, 240)
+        val old = CustomAlertRepository.getAll().single().snoozedUntil
+        ModSnooze.pause(app, PauseGroup.ALL, 30)
+        CustomAlertRepository.update(CustomAlertRepository.getAll().single().copy(snoozedUntil = old))
+        ModSnooze.reconcile(app, "row")
+        assertTrue(CustomAlertRepository.getAll().single().snoozedUntil < old)
+    }
+
     @Test
     fun aSecondPressReplacesTheEndEvenAShorterOne() {
         ModSnooze.pause(app, PauseGroup.LOW, 240)
