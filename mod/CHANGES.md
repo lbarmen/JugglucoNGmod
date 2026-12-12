@@ -16,7 +16,7 @@ For the user:
   rising fast) or all (both and the custom alerts). "No signal", "signal restored" and "sensor ending" are never
   paused. A pause of the lows longer than 2 hours shows a red line. The author's own snooze does the silencing, so
   the alert sounds on the next reading once the pause ends, and with the phone-watch alarm logic the watch stays
-  silent too; an alarm of the group that sounds when it is pressed stops the way the author's buttons stop it.
+  silent too; an alarm of the group that sounds when it is pressed stops at once, on the watch too.
   While a pause lasts a quiet notification says what is paused and until when, with "Turn on"; its end is noted for
   10 minutes. The row shows the pause too. One hook (`snooze-settings`).
 

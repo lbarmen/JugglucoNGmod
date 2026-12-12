@@ -94,6 +94,12 @@ fun ModSnoozeScreen(state: ModSnoozeState, actions: ModSnoozeActions) {
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    stringResource(R.string.mod_snooze_how_long),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
                 Spacer(Modifier.height(8.dp))
                 Wheel(state, actions)
                 Text(
@@ -102,7 +108,8 @@ fun ModSnoozeScreen(state: ModSnoozeState, actions: ModSnoozeActions) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
-                actions.lowWarning(state.index, state.now)?.let {
+                // one red line at a time: with the lows already on a long pause the state's line says it
+                (if (state.lowNow == null) actions.lowWarning(state.index, state.now) else null)?.let {
                     Text(
                         it,
                         color = MaterialTheme.colorScheme.error,
@@ -118,17 +125,16 @@ fun ModSnoozeScreen(state: ModSnoozeState, actions: ModSnoozeActions) {
                     PauseButton(R.string.mod_snooze_pause_high, Modifier.weight(1f)) { actions.onPause(PauseGroup.HIGH) }
                     PauseButton(R.string.mod_snooze_pause_all, Modifier.weight(1f)) { actions.onPause(PauseGroup.ALL) }
                 }
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                NowPaused(state, actions)
-                Spacer(Modifier.height(12.dp))
                 Text(
                     state.excluded,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                NowPaused(state, actions)
                 Spacer(Modifier.height(8.dp))
             }
         }

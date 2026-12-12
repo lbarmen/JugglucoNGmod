@@ -186,6 +186,42 @@ class ModSnoozeTest {
         assertNotNull("the lows stay", snoozedUntil(AlertType.LOW))
     }
 
+    /** Upstream's button path also leaves the watch's acknowledgement, which silences the type by itself (critic). */
+    @Test
+    fun aShorterPauseOverASoundingAlarmsPauseLeavesNoLongerSilence() {
+        AlertStateTracker.onAlertTriggered(AlertType.LOW)
+        AlarmSink.presented = AlertType.LOW.id
+        ModSnooze.pause(app, PauseGroup.LOW, 120)
+        assertTrue(WearAlertSync.isSuppressed(AlertType.LOW.id))
+        ModSnooze.pause(app, PauseGroup.LOW, 30)
+        assertFalse("the 2 h acknowledgement is gone, the watch is told", WearAlertSync.isSuppressed(AlertType.LOW.id))
+        assertTrue(snoozedUntil(AlertType.LOW)!! - System.currentTimeMillis() <= 30 * minute)
+    }
+
+    @Test
+    fun aCustomAlertSwitchedOffAndOnDuringThePauseIsStillTurnedOn() {
+        CustomAlertRepository.saveAll(listOf(CustomAlertConfig(id = "c-on", name = "made-up")))
+        ModSnooze.pause(app, PauseGroup.ALL, 60)
+        CustomAlertRepository.update(CustomAlertRepository.getAll().single().copy(enabled = false))
+        assertEquals(setOf("c-on"), ModSnooze.reconcile(app, "test").entry(PausePart.CUSTOM)!!.items.keys)
+        CustomAlertRepository.update(CustomAlertRepository.getAll().single().copy(enabled = true))
+        ModSnooze.resume(app, PausePart.entries)
+        assertTrue(CustomAlertRepository.getAll().single().snoozedUntil <= System.currentTimeMillis())
+    }
+
+    /** Upstream's alert settings screen writes its old copy of the custom alerts back whole (critic). */
+    @Test
+    fun aCustomAlertWrittenBackWithTheOldEndIsTakenOffAgain() {
+        CustomAlertRepository.saveAll(listOf(CustomAlertConfig(id = "c-on", name = "made-up")))
+        ModSnooze.pause(app, PauseGroup.ALL, 60)
+        val old = CustomAlertRepository.getAll().single().snoozedUntil
+        ModSnooze.resume(app, PausePart.entries)
+        CustomAlertRepository.update(CustomAlertRepository.getAll().single().copy(snoozedUntil = old))
+        ModSnooze.reconcile(app, "row")
+        assertTrue(CustomAlertRepository.getAll().single().snoozedUntil <= System.currentTimeMillis())
+        assertTrue(ModSnooze.load(app).isEmpty)
+    }
+
     @Test
     fun aSecondPressReplacesTheEndEvenAShorterOne() {
         ModSnooze.pause(app, PauseGroup.LOW, 240)
