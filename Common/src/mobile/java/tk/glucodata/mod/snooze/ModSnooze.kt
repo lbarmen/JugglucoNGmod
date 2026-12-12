@@ -94,6 +94,10 @@ object ModSnooze {
         for (part in SnoozePolicy.parts(group)) {
             items[part] = if (part == PausePart.CUSTOM) snoozeCustom(m) else snoozeTypes(part, m, until)
         }
+        // A custom alert's former end of ours (a shorter press now): their settings screen may write it back too.
+        val replaced = record.entry(PausePart.CUSTOM)?.items.orEmpty()
+            .filter { (id, old) -> old > now && items[PausePart.CUSTOM]?.get(id)?.let { it != old } == true }
+        if (replaced.isNotEmpty()) saveClearedCustom(app, clearedCustom(app).filterValues { it > now } + replaced)
         val next = SnoozePolicy.press(record, until, items)
         save(app, next)
         schedule(app, next)
@@ -117,8 +121,10 @@ object ModSnooze {
                     // Any earlier snooze of the type (ours, the alarm screen's) gets this end. One set by upstream's
                     // button path also holds the watch's acknowledgement, which silences the type by itself: cleared
                     // first (the watch learns it), or a shorter pause over a longer one would leave the longer silence.
-                    if (WearAlertSync.isSuppressed(type.id)) SnoozeManager.clearSnooze(type)
+                    // The new snooze first, then the acknowledgement's cancel: no moment with neither.
+                    val acknowledged = WearAlertSync.isSuppressed(type.id)
                     SnoozeManager.snoozeUntil(type, until, preemptive = true)
+                    if (acknowledged) WearAlertSync.onSnoozeCleared(type.id)
                 }
                 SnoozeManager.getSnoozeState(type)?.let { items[type.id.toString()] = it.snoozeUntilMillis }
             } catch (t: Throwable) {
