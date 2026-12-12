@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import tk.glucodata.Log
+import tk.glucodata.R
 import tk.glucodata.ui.JugglucoTheme
 import tk.glucodata.ui.ThemeMode
 
@@ -116,6 +118,10 @@ class ModSnoozeActivity : ComponentActivity() {
     private fun pause(group: PauseGroup) {
         try {
             record = ModSnooze.pause(this, group, minutesAt(state.index))
+            // the state below the buttons may be off screen (small phone, large font): say it at once
+            ModSnoozeTexts.summary(this, record, System.currentTimeMillis())?.let {
+                Toast.makeText(this, getString(R.string.mod_snooze_toast, it), Toast.LENGTH_SHORT).show()
+            }
         } catch (t: Throwable) {
             Log.stack("ModSnooze", "pause", t)
         }

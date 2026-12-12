@@ -16,7 +16,13 @@ enum class PausePart { LOW, HIGH, CUSTOM }
  * One part of a pause as we put it: its end ([untilMs], the press time plus the chosen minutes) and what it snoozed -
  * upstream's alert type ids (as text) or custom alert ids - each with the exact end their store got from us.
  */
-data class PauseEntry(val part: PausePart, val untilMs: Long, val items: Map<String, Long>)
+data class PauseEntry(val part: PausePart, val untilMs: Long, val items: Map<String, Long>) {
+    /**
+     * When the part is really over: its end, or later if an item got a later one - upstream's button path takes its
+     * time from the latest acknowledgement, which may come from a watch whose clock is ahead.
+     */
+    val endMs: Long get() = maxOf(untilMs, items.values.maxOrNull() ?: untilMs)
+}
 
 /** Our record of the pause: at most one entry per part. */
 data class PauseRecord(val entries: List<PauseEntry> = emptyList()) {
@@ -24,7 +30,7 @@ data class PauseRecord(val entries: List<PauseEntry> = emptyList()) {
     val isEmpty: Boolean get() = entries.isEmpty()
     fun without(parts: Collection<PausePart>) = PauseRecord(entries.filter { it.part !in parts })
     fun with(entry: PauseEntry) = PauseRecord((entries.filter { it.part != entry.part } + entry).sortedBy { it.part })
-    fun nextEndMs(): Long? = entries.minOfOrNull { it.untilMs }
+    fun nextEndMs(): Long? = entries.minOfOrNull { it.endMs }
 }
 
 /** A record checked against upstream's stores. */
@@ -153,7 +159,7 @@ object SnoozePolicy {
         val ended = mutableListOf<PausePart>()
         val dropped = mutableListOf<PausePart>()
         for (e in record.entries) {
-            if (nowMs >= e.untilMs) {
+            if (nowMs >= e.endMs) {
                 ended += e.part
                 continue
             }
@@ -170,7 +176,7 @@ object SnoozePolicy {
     /** "Pause over, alerts on again": the last part ended by its time, and not long ago. */
     fun notesEnd(before: PauseRecord, r: Reconciled, nowMs: Long): Boolean {
         if (!r.record.isEmpty || r.endedByTime.isEmpty()) return false
-        val lastEnd = before.entries.filter { it.part in r.endedByTime }.maxOfOrNull { it.untilMs } ?: return false
+        val lastEnd = before.entries.filter { it.part in r.endedByTime }.maxOfOrNull { it.endMs } ?: return false
         return nowMs - lastEnd < ENDED_NOTE_WITHIN_MS
     }
 

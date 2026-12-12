@@ -15,6 +15,7 @@ import android.os.Looper
 import tk.glucodata.CustomAlertAccess
 import tk.glucodata.Log
 import tk.glucodata.Notify
+import tk.glucodata.WearAlertSync
 import tk.glucodata.alerts.AlertActions
 import tk.glucodata.alerts.AlertType
 import tk.glucodata.alerts.CustomAlertConfig
@@ -43,6 +44,7 @@ object ModSnooze {
     private const val PREFS = "tk.glucodata.mod.snooze"
     private const val KEY_RECORD = "record"
     private const val KEY_LAST_MINUTES = "last_minutes"
+    private const val KEY_CLEARED_CUSTOM = "cleared_custom"
     internal const val ACTION_END = "tk.glucodata.mod.snooze.END"
     internal const val ACTION_RESUME = "tk.glucodata.mod.snooze.RESUME"
     private const val RC_END = 1_947_305
@@ -61,8 +63,23 @@ object ModSnooze {
 
     internal fun load(context: Context): PauseRecord = SnoozePolicy.decode(prefs(context).getString(KEY_RECORD, null))
 
+    /** At once (commit): a killed process must not leave upstream's snoozes without our record, notification, alarm. */
     private fun save(context: Context, record: PauseRecord) {
-        prefs(context).edit().putString(KEY_RECORD, SnoozePolicy.encode(record)).apply()
+        prefs(context).edit().putString(KEY_RECORD, SnoozePolicy.encode(record)).commit()
+    }
+
+    /**
+     * Custom alerts we took off the pause, with the end they had. Upstream's alert settings screen keeps its own copy
+     * of the custom alert list and writes it back whole on any edit - with our old end in it. Until that end, each
+     * check takes such an alert off again ([reconcileLocked]).
+     */
+    private fun clearedCustom(context: Context): Map<String, Long> =
+        SnoozePolicy.decode(prefs(context).getString(KEY_CLEARED_CUSTOM, null)).entry(PausePart.CUSTOM)?.items.orEmpty()
+
+    private fun saveClearedCustom(context: Context, items: Map<String, Long>) {
+        val text = if (items.isEmpty()) "" else SnoozePolicy.encode(PauseRecord(listOf(
+            PauseEntry(PausePart.CUSTOM, items.values.max(), items))))
+        prefs(context).edit().putString(KEY_CLEARED_CUSTOM, text).commit()
     }
 
     /** Puts [group] on pause for [minutes] (a wheel value); a second press of a part replaces its end. */
@@ -97,7 +114,10 @@ object ModSnooze {
                         SnoozeManager.snoozeUntil(type, until, preemptive = true)
                     }
                 } else {
-                    // Any earlier snooze of the type (ours, the alarm screen's) gets this end.
+                    // Any earlier snooze of the type (ours, the alarm screen's) gets this end. One set by upstream's
+                    // button path also holds the watch's acknowledgement, which silences the type by itself: cleared
+                    // first (the watch learns it), or a shorter pause over a longer one would leave the longer silence.
+                    if (WearAlertSync.isSuppressed(type.id)) SnoozeManager.clearSnooze(type)
                     SnoozeManager.snoozeUntil(type, until, preemptive = true)
                 }
                 SnoozeManager.getSnoozeState(type)?.let { items[type.id.toString()] = it.snoozeUntilMillis }
@@ -130,12 +150,16 @@ object ModSnooze {
         val now = System.currentTimeMillis()
         val record = reconcileLocked(app, now, notify = false)
         val customs by lazy { customById() }
+        val customOff = LinkedHashMap(clearedCustom(app).filterValues { it > now })
         var cleared = 0
         for (e in record.entries.filter { it.part in parts }) {
             for ((key, until) in e.items) {
                 try {
                     if (e.part == PausePart.CUSTOM) {
-                        if (customs[key]?.snoozedUntil == until && CustomAlertAccess.snoozeAlert(key, 0)) cleared++
+                        if (customs[key]?.snoozedUntil == until && CustomAlertAccess.snoozeAlert(key, 0)) {
+                            cleared++
+                            customOff[key] = until
+                        }
                     } else {
                         val type = key.toIntOrNull()?.let(AlertType::fromId) ?: continue
                         if (SnoozeManager.getSnoozeState(type)?.snoozeUntilMillis == until) {
@@ -150,6 +174,7 @@ object ModSnooze {
         }
         val next = record.without(parts)
         save(app, next)
+        saveClearedCustom(app, customOff)
         schedule(app, next)
         if (next.isEmpty) ModSnoozeNotifier.cancelOngoing(app) else ModSnoozeNotifier.showOngoing(app, next, now)
         Log.i(TAG, "resume ${parts.joinToString { it.name }}, cleared $cleared")
@@ -166,6 +191,7 @@ object ModSnooze {
     }
 
     private fun reconcileLocked(app: Context, now: Long, notify: Boolean): PauseRecord {
+        retakeClearedCustom(app, now)
         val before = load(app)
         if (before.isEmpty) {
             if (notify) ModSnoozeNotifier.cancelOngoing(app)
@@ -174,7 +200,8 @@ object ModSnooze {
         val customs by lazy { customById() }
         val r = SnoozePolicy.reconcile(before, now) { part, key ->
             if (part == PausePart.CUSTOM) {
-                customs[key]?.takeIf { it.enabled }?.snoozedUntil?.takeIf { it > now }
+                // switched off and on again during the pause it keeps our end: still ours, "Turn on" must reach it
+                customs[key]?.snoozedUntil?.takeIf { it > now }
             } else {
                 key.toIntOrNull()?.let(AlertType::fromId)?.let { SnoozeManager.getSnoozeState(it)?.snoozeUntilMillis }
             }
@@ -190,6 +217,22 @@ object ModSnooze {
             }
         }
         return r.record
+    }
+
+    /** A custom alert we took off the pause that holds exactly our old end again (written back by their screen). */
+    private fun retakeClearedCustom(app: Context, now: Long) {
+        val cleared = clearedCustom(app)
+        if (cleared.isEmpty()) return
+        val keep = cleared.filterValues { it > now }
+        if (keep.isNotEmpty()) {
+            val customs = customById()
+            for ((id, until) in keep) {
+                if (customs[id]?.snoozedUntil == until && CustomAlertAccess.snoozeAlert(id, 0)) {
+                    Log.i(TAG, "custom alert taken off the pause again")
+                }
+            }
+        }
+        if (keep.size != cleared.size) saveClearedCustom(app, keep)
     }
 
     private fun customById(): Map<String, CustomAlertConfig> = try {

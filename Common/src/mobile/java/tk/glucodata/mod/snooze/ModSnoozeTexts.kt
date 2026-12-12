@@ -62,7 +62,9 @@ object ModSnoozeTexts {
 
     /** What each button covers and what never goes on pause, in upstream's own alert names. */
     fun about(context: Context): String {
-        fun names(types: List<AlertType>) = types.joinToString(", ") { context.getString(it.nameResId) }
+        fun names(types: List<AlertType>) = types.joinToString(", ") {
+            context.getString(R.string.mod_snooze_quoted, context.getString(it.nameResId))
+        }
         val groups = context.getString(R.string.mod_snooze_groups,
             names(SnoozePolicy.LOW_TYPES), names(SnoozePolicy.HIGH_TYPES))
         val never = context.getString(R.string.mod_snooze_excluded,
