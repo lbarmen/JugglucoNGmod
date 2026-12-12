@@ -118,6 +118,24 @@
         <receiver
             android:name="tk.glucodata.mod.watch.AlarmRelayReceiver"
             android:exported="false" />
+        <!-- Alert pause starter: on every process start (after Application.onCreate) checks the pause against upstream's
+             snoozes, the notification and the end alarm. Not exported: nobody queries it. -->
+        <provider
+            android:name="tk.glucodata.mod.snooze.ModSnoozeStarter"
+            android:authorities="${applicationId}.mod-snooze"
+            android:exported="false" />
+        <!-- Alert pause: the end alarm and the notification's "Turn on" - only our own PendingIntents. -->
+        <receiver
+            android:name="tk.glucodata.mod.snooze.ModSnoozeReceiver"
+            android:exported="false" />
+        <!-- Alert pause window: a sheet over the screen, opened from our row under "Alerts and alarms" in upstream's
+             settings and from our notification - all of this app. Not exported. -->
+        <activity
+            android:name="tk.glucodata.mod.snooze.ModSnoozeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/mod_snooze_title"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Widget "JugglucoNGmod": redrawn on upstream's in-package "new reading" broadcast (they send it to every
              receiver of the package), on the system's widget update and by our own explicit "N min ago" alarm.
              Not exported: the system's widget service and this app reach it anyway, other apps cannot fake a reading. -->
